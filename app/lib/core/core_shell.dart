@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import 'auth/brain_session.dart';
 import 'auth/identity_provider.dart';
 import 'core_scope.dart';
+import 'mailbox/brain_call_screen.dart';
 import 'mailbox/cerebro_client.dart';
-import 'mailbox/mailbox_screen.dart';
+import 'push/brain_push_bridge.dart';
 import 'sign_in_screen.dart';
 import 'widgets.dart';
 
@@ -18,7 +19,9 @@ class CoreShell extends StatefulWidget {
     required this.theme,
     required this.darkTheme,
     this.session,
+    this.pushBridge,
     this.requireAuth = !skipGoogleAuth,
+    this.callScreenBuilder,
   });
 
   final String title;
@@ -26,23 +29,71 @@ class CoreShell extends StatefulWidget {
   final ThemeData theme;
   final ThemeData darkTheme;
   final BrainSession? session;
+  final BrainPushBridge? pushBridge;
   final bool requireAuth;
+  final Widget Function({String? incomingCallId, String? initialReason})? callScreenBuilder;
 
   @override
   State<CoreShell> createState() => _CoreShellState();
 }
 
-class _CoreShellState extends State<CoreShell> {
+class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
   late final BrainSession _session =
       widget.session ?? BrainSession(client: CerebroClient(), identity: GoogleIdentityProvider());
+  late final BrainPushBridge _push = widget.pushBridge ?? BrainPushBridge();
+  bool _inBrainCall = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _push.attach(session: _session, onIncomingCall: _openIncomingCall);
+    _session.addListener(_onSessionChange);
     if (widget.requireAuth) {
       _session.restore();
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _session.removeListener(_onSessionChange);
+    _push.detach();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _session.status == SessionStatus.signedIn) {
+      _push.checkPendingIncomingCall();
+    }
+  }
+
+  void _onSessionChange() {
+    if (_session.status == SessionStatus.signedIn) {
+      _push.syncRegistration();
+      _push.checkPendingIncomingCall();
+    }
+  }
+
+  void _openCall({String? incomingCallId, String? initialReason}) {
+    if (_inBrainCall) return;
+    _inBrainCall = true;
+    _push.stopRinger();
+    final builder = widget.callScreenBuilder ??
+        ({String? incomingCallId, String? initialReason}) => BrainCallScreen(
+              incomingCallId: incomingCallId,
+              initialReason: initialReason,
+            );
+    _navigator.currentState
+        ?.push(MaterialPageRoute<void>(builder: (_) => builder(incomingCallId: incomingCallId, initialReason: initialReason)))
+        .whenComplete(() => _inBrainCall = false);
+  }
+
+  void _openIncomingCall(IncomingBrainCall call) {
+    if (_session.status != SessionStatus.signedIn) return;
+    _openCall(incomingCallId: call.callId, initialReason: call.reason);
   }
 
   @override
@@ -57,7 +108,7 @@ class _CoreShellState extends State<CoreShell> {
         darkTheme: widget.darkTheme,
         home: widget.requireAuth ? _AuthGate(title: widget.title, child: widget.home) : widget.home,
         builder: (context, child) => _CoreFrame(
-          navigator: _navigator,
+          onOpenCall: () => _openCall(),
           showWhenSignedInOnly: widget.requireAuth,
           child: child!,
         ),
@@ -87,12 +138,12 @@ class _AuthGate extends StatelessWidget {
 
 class _CoreFrame extends StatelessWidget {
   const _CoreFrame({
-    required this.navigator,
+    required this.onOpenCall,
     required this.showWhenSignedInOnly,
     required this.child,
   });
 
-  final GlobalKey<NavigatorState> navigator;
+  final VoidCallback onOpenCall;
   final bool showWhenSignedInOnly;
   final Widget child;
 
@@ -109,15 +160,13 @@ class _CoreFrame extends StatelessWidget {
             left: 16 + inset.left,
             bottom: 84 + inset.bottom,
             child: Semantics(
-              label: 'Suggestions',
+              label: 'Call Cerebro',
               button: true,
               child: FloatingActionButton.small(
                 key: const Key('core-suggestions'),
                 heroTag: null,
-                onPressed: () => navigator.currentState?.push(
-                  MaterialPageRoute<void>(builder: (_) => const MailboxScreen()),
-                ),
-                child: const Icon(Icons.lightbulb_outline),
+                onPressed: onOpenCall,
+                child: const Icon(Icons.call_rounded),
               ),
             ),
           ),
