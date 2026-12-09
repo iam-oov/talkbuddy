@@ -113,9 +113,12 @@ class SessionController extends ChangeNotifier {
     loadingHome = true;
     homeError = null;
     notifyListeners();
-    await Future.wait([loadModels(), _loadHomeAndUnits()]);
-    loadingHome = false;
-    notifyListeners();
+    try {
+      await Future.wait([loadModels(), _loadHomeAndUnits()]);
+    } finally {
+      loadingHome = false;
+      notifyListeners();
+    }
   }
 
   Future<void> _loadHomeAndUnits() async {
@@ -166,17 +169,22 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>?> _getJson(String path) async {
-    final client = HttpClient();
+    final headers = await _resolveAuthHeaders();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
-      final request = await client.getUrl(_httpUri(path));
-      final headers = await _resolveAuthHeaders();
+      final request = await client.getUrl(_httpUri(path)).timeout(const Duration(seconds: 10));
       headers.forEach(request.headers.set);
-      final response = await request.close();
-      if (response.statusCode != 200) return null;
-      final body = await response.transform(utf8.decoder).join();
+      final response = await request.close().timeout(const Duration(seconds: 15));
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw HttpException('Not authorized (${response.statusCode})');
+      }
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
       return jsonDecode(body) as Map<String, dynamic>;
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 
