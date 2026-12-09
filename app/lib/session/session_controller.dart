@@ -24,12 +24,17 @@ const backendToken = String.fromEnvironment('BACKEND_TOKEN');
 
 Map<String, String> get _authHeaders => backendToken.isEmpty ? {} : {'Authorization': 'Bearer $backendToken'};
 
-/// Owns the live conversation: microphone up, replies down, barge-in.
+Uri _httpUri(String path) => Uri.parse(backendUrl.replaceFirst('ws', 'http')).replace(path: path);
+
 class SessionController extends ChangeNotifier {
+  SessionController({this.tokenProvider});
+
+  final Future<String?> Function()? tokenProvider;
   final MicStream _mic = MicStream();
   final Speaker _speaker = Speaker();
   WebSocketChannel? _channel;
   StreamSubscription<Uint8List>? _micSubscription;
+  Completer<SessionRecap?>? _recapCompleter;
   final Set<int> _cutTurns = {};
   final Set<int> _finishedTurns = {};
   int? _speakingTurnId;
@@ -43,30 +48,133 @@ class SessionController extends ChangeNotifier {
   List<ModelOption> models = [];
   String modelId = 'claude-sonnet-5-5';
   List<VoiceOption> voices = [];
-  String voiceId = 'azure-ava';
+  String voiceId = 'deepgram-thalia';
   bool _userPickedVoice = false;
 
-  bool get inCall => state != SessionState.offline;
+  HomeSnapshot? home;
+  List<CurriculumUnit> units = [];
+  String? selectedUnitId;
+  bool loadingHome = false;
+  String? homeError;
+
+  LivePhaseState? livePhase;
+  SessionRecap? lastRecap;
+  bool endingCall = false;
+  bool showSubtitles = true;
+
+  bool get inCall => state != SessionState.offline || endingCall;
 
   ModelOption? get selectedModel => models.where((model) => model.id == modelId).firstOrNull;
 
   VoiceOption? get selectedVoice => voices.where((voice) => voice.id == voiceId).firstOrNull;
 
-  Future<void> loadModels() async {
-    final client = HttpClient();
+  CurriculumUnit? get activeUnit {
+    if (selectedUnitId != null) {
+      final match = units.where((u) => u.id == selectedUnitId || u.slug == selectedUnitId).firstOrNull;
+      if (match != null) return match;
+    }
+    return home?.recommendedUnit;
+  }
+
+  String get currentTutorLine {
+    for (var i = turns.length - 1; i >= 0; i--) {
+      if (!turns[i].isUser && turns[i].text.trim().isNotEmpty) {
+        return turns[i].text.trim();
+      }
+    }
+    return '';
+  }
+
+  CorrectionCard? get latestCorrectionCard {
+    for (var i = turns.length - 1; i >= 0; i--) {
+      if (turns[i].isUser && turns[i].card != null) {
+        return turns[i].card;
+      }
+    }
+    return null;
+  }
+
+  void toggleSubtitles() {
+    showSubtitles = !showSubtitles;
+    notifyListeners();
+  }
+
+  void selectUnit(String unitId) {
+    selectedUnitId = unitId;
+    notifyListeners();
+  }
+
+  void dismissRecap() {
+    lastRecap = null;
+    notifyListeners();
+  }
+
+  Future<void> loadDashboard() async {
+    loadingHome = true;
+    homeError = null;
+    notifyListeners();
+    await Future.wait([loadModels(), _loadHomeAndUnits()]);
+    loadingHome = false;
+    notifyListeners();
+  }
+
+  Future<void> _loadHomeAndUnits() async {
     try {
-      final modelsUrl = Uri.parse(backendUrl.replaceFirst('ws', 'http')).replace(path: '/models');
-      final request = await client.getUrl(modelsUrl);
-      _authHeaders.forEach(request.headers.set);
-      final response = await request.close();
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final results = await Future.wait([_getJson('/home'), _getJson('/units')]);
+      final homeJson = results[0];
+      final unitsJson = results[1];
+      if (homeJson != null) {
+        home = HomeSnapshot.fromJson(homeJson);
+        if (selectedUnitId == null || !units.any((u) => u.id == selectedUnitId)) {
+          selectedUnitId = home!.recommendedUnit.id;
+        }
+      }
+      if (unitsJson != null) {
+        units = [
+          for (final item in unitsJson['units'] as List<dynamic>)
+            CurriculumUnit.fromJson(item as Map<String, dynamic>),
+        ];
+        if (home != null && (selectedUnitId == null || !units.any((u) => u.id == selectedUnitId))) {
+          selectedUnitId = home!.recommendedUnit.id;
+        }
+      }
+    } catch (e) {
+      homeError = 'Cannot reach backend ($e)';
+    }
+  }
+
+  Future<void> loadModels() async {
+    try {
+      final decoded = await _getJson('/models');
+      if (decoded == null) return;
       _applyModels(decoded['models'] as List<dynamic>);
       final rawVoices = decoded['voices'] as List<dynamic>?;
       if (rawVoices != null) {
         _applyVoices(rawVoices, defaultVoice: decoded['voice'] as String?);
       }
     } catch (_) {
+      return;
+    }
+  }
+
+  Future<Map<String, String>> _resolveAuthHeaders() async {
+    final dynamicToken = await tokenProvider?.call();
+    if (dynamicToken != null && dynamicToken.isNotEmpty) {
+      return {'Authorization': 'Bearer $dynamicToken'};
+    }
+    return _authHeaders;
+  }
+
+  Future<Map<String, dynamic>?> _getJson(String path) async {
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(_httpUri(path));
+      final headers = await _resolveAuthHeaders();
+      headers.forEach(request.headers.set);
+      final response = await request.close();
+      if (response.statusCode != 200) return null;
+      final body = await response.transform(utf8.decoder).join();
+      return jsonDecode(body) as Map<String, dynamic>;
     } finally {
       client.close();
     }
@@ -96,8 +204,12 @@ class SessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> start() async {
+  Future<void> start({String? unitId}) async {
+    if (unitId != null) selectedUnitId = unitId;
     error = null;
+    lastRecap = null;
+    endingCall = false;
+    livePhase = null;
     turns.clear();
     _cutTurns.clear();
     _finishedTurns.clear();
@@ -111,16 +223,17 @@ class SessionController extends ChangeNotifier {
     await _speaker.init();
     _speaker.onIdle = _onSpeechFinished;
     try {
-      final WebSocketChannel channel = IOWebSocketChannel.connect(Uri.parse(backendUrl), headers: _authHeaders);
+      final headers = await _resolveAuthHeaders();
+      final WebSocketChannel channel = IOWebSocketChannel.connect(Uri.parse(backendUrl), headers: headers);
       await channel.ready;
       _channel = channel;
       channel.stream.listen(
         _onMessage,
         onDone: () {
-          if (_channel == channel) _fail(error ?? 'Connection to the backend closed.');
+          if (_channel == channel && !endingCall) _fail(error ?? 'Connection to the backend closed.');
         },
         onError: (Object e) {
-          if (_channel == channel) _fail('Connection error: $e');
+          if (_channel == channel && !endingCall) _fail('Connection error: $e');
         },
       );
     } catch (e) {
@@ -131,9 +244,32 @@ class SessionController extends ChangeNotifier {
   Future<void> hangUp() async {
     error = null;
     partial = '';
+    final learnerTurnCount = turns.where((t) => t.isUser).length;
+    if (_channel != null && learnerTurnCount >= 2) {
+      endingCall = true;
+      notifyListeners();
+      await _micSubscription?.cancel();
+      _micSubscription = null;
+      await _mic.stop();
+      await _speaker.interrupt();
+      await _speaker.leaveCall();
+      _speakingTurnId = null;
+
+      final completer = Completer<SessionRecap?>();
+      _recapCompleter = completer;
+      _send({'type': 'end_session'});
+      final recap = await completer.future.timeout(const Duration(seconds: 10), onTimeout: () => null);
+      _recapCompleter = null;
+      lastRecap = recap;
+    }
     await _teardown();
+    endingCall = false;
     _setState(SessionState.offline);
+    selectedUnitId = null;
+    unawaited(loadDashboard());
   }
+
+  void skipToChat() => _send({'type': 'skip_to_chat'});
 
   void sendNow() => _send({'type': 'send_now'});
 
@@ -168,7 +304,22 @@ class SessionController extends ChangeNotifier {
         final audio = await _mic.start();
         await _speaker.enterCall();
         _micSubscription = audio.listen((chunk) => _channel?.sink.add(chunk));
-        _setState(SessionState.listening);
+        final chosenUnit = activeUnit?.id ?? selectedUnitId;
+        _send({
+          'type': 'start_session',
+          'unitId': ?chosenUnit,
+        });
+        _setState(SessionState.thinking);
+      case 'phase_update':
+        livePhase = LivePhaseState.fromJson(msg['state'] as Map<String, dynamic>);
+        notifyListeners();
+      case 'session_recap':
+        final recap = SessionRecap.fromJson(msg['recap'] as Map<String, dynamic>);
+        lastRecap = recap;
+        if (_recapCompleter != null && !_recapCompleter!.isCompleted) {
+          _recapCompleter!.complete(recap);
+        }
+        notifyListeners();
       case 'partial':
         partial = msg['text'] as String;
         _setState(_speakingTurnId == null ? SessionState.listening : state);
@@ -273,6 +424,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _fail(String message) async {
     error = message;
+    endingCall = false;
     await _teardown();
     _setState(SessionState.offline);
   }

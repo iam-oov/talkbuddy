@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { encodeAudioFrame } from "../protocol";
 import { createAzureSynthesizer } from "./azure";
-import { listVoices, resolveVoice } from "./catalog";
+import { defaultVoiceId, listVoices, resolveVoice } from "./catalog";
 import { createDeepgramSynthesizer } from "./deepgram";
 import { SentenceBuffer } from "./sentence-buffer";
 
@@ -25,15 +25,18 @@ describe("SentenceBuffer", () => {
 });
 
 describe("voice catalog", () => {
-  it("marks voices available based on env keys and keeps device always available", () => {
+  it("marks voices available based on env keys and defaults to Thalia with fallback", () => {
     const options = listVoices({ AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "eastus" });
     expect(options.map((v) => [v.id, v.available])).toEqual([
-      ["azure-ava", true],
-      ["azure-andrew", true],
       ["deepgram-thalia", false],
       ["deepgram-apollo", false],
+      ["azure-ava", true],
+      ["azure-andrew", true],
       ["device", true],
     ]);
+    expect(defaultVoiceId({ DEEPGRAM_API_KEY: "dg", AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "eastus" })).toBe("deepgram-thalia");
+    expect(defaultVoiceId({ AZURE_SPEECH_KEY: "k", AZURE_SPEECH_REGION: "eastus" })).toBe("azure-ava");
+    expect(defaultVoiceId({})).toBe("device");
   });
 
   it("resolves server synthesizers, null for device, and undefined when unavailable", () => {

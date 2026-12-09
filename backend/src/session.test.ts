@@ -5,7 +5,15 @@ import { isBargeIn, Session, type Coach, type Tutor } from "./session";
 import { extractLowWords } from "./speech";
 import type { SpeechSynthesizer } from "./tts/synthesizer";
 
-const fineCard: Card = { was_fine: true, natural_version: "ok", structure_notes: [], pronunciation: null };
+const fineCard: Card = {
+  was_fine: true,
+  severity: "none",
+  pattern_category: null,
+  pattern_label: null,
+  natural_version: "ok",
+  structure_notes: [],
+  pronunciation: null,
+};
 const segment = (text: string) => ({ text, lowWords: [] });
 
 /** A tutor whose reply is released by the test, so the bot can be "mid-sentence". */

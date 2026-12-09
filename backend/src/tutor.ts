@@ -1,9 +1,15 @@
 import type { LanguageModel } from "./llm/language-model";
-import { TUTOR_SYSTEM } from "./prompts";
+import { buildTutorSystemPrompt, type TutorPromptContext } from "./prompts";
 import type { Tutor } from "./session";
 
 export function createTutor(model: LanguageModel): Tutor {
   return {
-    reply: (history, onText, signal) => model.stream({ system: TUTOR_SYSTEM, messages: history, onText, signal }),
+    reply: (history, onText, signal, context?: TutorPromptContext) =>
+      model.stream({
+        system: buildTutorSystemPrompt(context),
+        messages: history,
+        onText,
+        signal,
+      }),
   };
 }

@@ -1,8 +1,25 @@
+import {
+  DEFAULT_LEARNER_ID,
+  type CurriculumUnitData,
+  type ErrorPatternRecord,
+  type TaskRecord,
+  type TutorRepository,
+} from "./db/repository";
 import type { ChatMessage } from "./llm/language-model";
-import { INTERRUPTED_MARK, REFUSAL_LINE } from "./prompts";
-import type { Card, ClientMessage, ServerMessage } from "./protocol";
+import { INTERRUPTED_MARK, REFUSAL_LINE, type TutorPromptContext } from "./prompts";
+import type {
+  Card,
+  ClientMessage,
+  DifficultyLevel,
+  PhaseUpdate,
+  ServerMessage,
+  SessionPhase,
+  SessionRecap,
+} from "./protocol";
+import { fallbackSummary, type SessionSummarizer } from "./summarizer";
 import { SentenceBuffer } from "./tts/sentence-buffer";
 import type { SpeechSynthesizer } from "./tts/synthesizer";
+import { ControlTagStripper } from "./tutor-control";
 
 export type { ChatMessage };
 
@@ -19,17 +36,24 @@ export interface Tutor {
     history: ChatMessage[],
     onText: (delta: string) => void,
     signal: AbortSignal,
+    context?: TutorPromptContext,
   ): Promise<{ text: string; refused: boolean }>;
 }
 export interface Coach {
-  card(input: { utterance: string; previousBotLine: string | null; lowWords: LowWord[] }): Promise<Card>;
+  card(input: {
+    utterance: string;
+    previousBotLine: string | null;
+    lowWords: LowWord[];
+    targetUnitTitle?: string;
+    targetPatterns?: string[];
+  }): Promise<Card>;
 }
 
-/** How long Azure waits in silence before it closes a phrase. Our turn timer runs on top of it. */
 export const SEGMENT_SILENCE_MS = 800;
 const DEFAULT_SILENCE_MS = 2000;
-/** Azure reports the bot's last sentence a moment after the speaker goes quiet; keep filtering until then. */
 export const ECHO_GRACE_MS = SEGMENT_SILENCE_MS + 1200;
+const DRILL_TOTAL = 3;
+const MAX_DRILL_ATTEMPTS = 2;
 
 interface BotTurn {
   turnId: number;
@@ -48,16 +72,10 @@ const words = (text: string) =>
 
 const bigrams = (tokens: string[]) => tokens.slice(1).map((token, i) => `${tokens[i]} ${token}`);
 
-/**
- * While the bot is talking, the microphone stays open. Speech counts as a real
- * interruption only when it has two or more words and is not the bot's own voice
- * leaking back through the speaker (most of its word pairs appear in the bot's line).
- */
 export function isBargeIn(heard: string, botText: string): boolean {
   return words(heard).length >= 2 && !isEcho(heard, botText);
 }
 
-/** True when the heard text is most likely the bot's own line picked up by the microphone. */
 export function isEcho(heard: string, botText: string): boolean {
   const heardWords = words(heard);
   const botWords = words(botText);
@@ -69,7 +87,6 @@ export function isEcho(heard: string, botText: string): boolean {
   return echoed / heardPairs.length >= 0.5;
 }
 
-/** One phone connection: turns speech segments into turns, runs tutor and coach, handles barge-in. */
 export class Session {
   private history: ChatMessage[] = [];
   private pending: SpeechSegment[] = [];
@@ -82,18 +99,40 @@ export class Session {
   private recentBot: { text: string; until: number } | null = null;
   private closed = false;
 
+  private sessionRecordId: string | null = null;
+  private unit: CurriculumUnitData | null = null;
+  private activeTask: TaskRecord | null = null;
+  private priorWeakPatterns: ErrorPatternRecord[] = [];
+  private phase: SessionPhase = "conversation";
+  private difficulty: DifficultyLevel = "base";
+  private drillIndex = 0;
+  private drillAttempts = 0;
+  private drillsCompleted = 0;
+  private cleanFirstTryDrills = 0;
+  private consecutiveNaturalTurns = 0;
+  private stretchFriction = 0;
+  private reachedStretch = false;
+  private learnerTurns = 0;
+  private naturalTurns = 0;
+  private cards: Card[] = [];
+  private sessionPatternCounts = new Map<string, number>();
+  private pendingMicroDrill: { issue: string; fix: string; why: string } | null = null;
+  private endingPromise: Promise<SessionRecap | null> | null = null;
+
   constructor(
     private deps: {
       send: (msg: ServerMessage) => void;
       sendAudio?: (turnId: number, pcm: Buffer) => void;
       tutor: Tutor;
       coach: Coach;
+      summarizer?: SessionSummarizer;
+      repo?: TutorRepository;
+      learnerId?: string;
       tts?: SpeechSynthesizer | null;
     },
   ) {}
 
-  /** Swaps the brain behind tutor and coach; the conversation history carries over. */
-  useAgents(agents: { tutor: Tutor; coach: Coach }): void {
+  useAgents(agents: { tutor: Tutor; coach: Coach; summarizer?: SessionSummarizer }): void {
     this.deps = { ...this.deps, ...agents };
   }
 
@@ -142,21 +181,214 @@ export class Session {
         this.setSpoken(bot, msg.spokenText);
         break;
       }
+      case "start_session":
+        void this.startStructuredSession(msg.unitId);
+        break;
+      case "skip_to_chat":
+        this.skipToConversation();
+        break;
+      case "end_session":
+        void this.finishSession();
+        break;
     }
   }
 
   close(): void {
+    if (this.closed) return;
     this.closed = true;
     this.clearTurnTimer();
     if (this.bot) {
       this.bot.abort.abort();
       this.endBotTurn();
     }
+    if (!this.endingPromise && this.sessionRecordId && this.learnerTurns >= 2) {
+      void this.persistRecap();
+    }
   }
 
-  /** Read-only view for tests and logs. */
   get transcript(): readonly ChatMessage[] {
     return this.history;
+  }
+
+  get currentPhase(): SessionPhase {
+    return this.phase;
+  }
+
+  get currentDifficulty(): DifficultyLevel {
+    return this.difficulty;
+  }
+
+  async startStructuredSession(requestedUnitId?: string): Promise<void> {
+    if (!this.deps.repo || this.closed) return;
+    const learnerId = this.deps.learnerId ?? DEFAULT_LEARNER_ID;
+    const home = await this.deps.repo.getHome(learnerId);
+    const chosen = (requestedUnitId ? await this.deps.repo.getUnit(requestedUnitId, learnerId) : null) ?? home.recommendedUnit;
+    const created = await this.deps.repo.createSession(chosen.id, learnerId);
+    if (this.closed) return;
+
+    this.sessionRecordId = created.id;
+    this.unit = chosen;
+    this.activeTask = home.activeTask;
+    this.priorWeakPatterns = home.weakPatterns;
+    this.phase = "lesson";
+    this.difficulty = "base";
+    this.drillIndex = 0;
+    this.drillAttempts = 0;
+    this.drillsCompleted = 0;
+    this.cleanFirstTryDrills = 0;
+    this.consecutiveNaturalTurns = 0;
+    this.stretchFriction = 0;
+    this.reachedStretch = false;
+    this.pendingMicroDrill = null;
+
+    this.emitPhaseUpdate();
+
+    const openingTurnId = ++this.turnId;
+    await this.runTutor(openingTurnId, {
+      syntheticUserPrompt: "Begin today's lesson now and present Drill 1.",
+    });
+
+    if (!this.closed && this.phase === "lesson") {
+      this.phase = "drill";
+      this.drillIndex = 1;
+      this.drillAttempts = 0;
+      this.emitPhaseUpdate("prompt");
+    }
+  }
+
+  skipToConversation(): void {
+    if (!this.unit || this.closed) return;
+    this.phase = "conversation";
+    this.drillAttempts = 0;
+    this.pendingMicroDrill = null;
+    this.emitPhaseUpdate();
+  }
+
+  async finishSession(): Promise<SessionRecap | null> {
+    if (this.endingPromise) return this.endingPromise;
+    this.clearTurnTimer();
+    if (this.bot) {
+      this.bot.abort.abort();
+      this.endBotTurn();
+    }
+    this.endingPromise = this.persistRecap();
+    const recap = await this.endingPromise;
+    if (recap && !this.closed) {
+      this.deps.send({ type: "session_recap", recap });
+    }
+    return recap;
+  }
+
+  private async persistRecap(): Promise<SessionRecap | null> {
+    if (!this.deps.repo || !this.unit || !this.sessionRecordId || this.learnerTurns < 2) {
+      return null;
+    }
+    const learnerId = this.deps.learnerId ?? DEFAULT_LEARNER_ID;
+    const summarizeInput = {
+      unit: this.unit,
+      transcript: [...this.history],
+      cards: [...this.cards],
+      drillsCompleted: this.drillsCompleted,
+      naturalTurns: this.naturalTurns,
+      turnsCount: this.learnerTurns,
+      reachedStretch: this.reachedStretch,
+      priorWeakPatterns: this.priorWeakPatterns,
+    };
+
+    let output = fallbackSummary(summarizeInput);
+    if (this.deps.summarizer) {
+      try {
+        output = await this.deps.summarizer.summarize(summarizeInput);
+      } catch (error) {
+        console.error(`[summarizer] fallback used: ${describe(error)}`);
+      }
+    }
+
+    const completed = await this.deps.repo.completeSession({
+      sessionId: this.sessionRecordId,
+      learnerId,
+      unitId: this.unit.id,
+      turnsCount: this.learnerTurns,
+      naturalTurns: this.naturalTurns,
+      drillsCompleted: this.drillsCompleted,
+      reachedStretch: this.reachedStretch,
+      recapSummary: output.summary,
+      wins: output.wins,
+      focusNext: output.focus_next,
+      transcript: [...this.history],
+      masteredUnit: output.mastered_unit,
+      observedPatterns: output.observed_patterns.map((p) => ({
+        category: p.category,
+        label: p.label,
+        unitSlug: p.unit_slug ?? this.unit?.slug ?? null,
+        example: p.example,
+      })),
+      resolvedCategories: output.resolved_categories,
+      nextTask: output.next_task,
+    });
+
+    return {
+      sessionId: completed.session.id,
+      unitId: completed.session.unitId,
+      unitTitle: completed.session.unitTitle,
+      summary: output.summary,
+      wins: output.wins,
+      focusNext: output.focus_next,
+      unitStatus: completed.unitStatus,
+      drillsCompleted: this.drillsCompleted,
+      turnsCount: this.learnerTurns,
+      naturalTurns: this.naturalTurns,
+      reachedStretch: this.reachedStretch,
+      nextTask: completed.nextTask
+        ? { title: completed.nextTask.title, description: completed.nextTask.description }
+        : null,
+    };
+  }
+
+  private emitPhaseUpdate(drillStatus?: "prompt" | "retry" | "passed"): void {
+    if (!this.unit) return;
+    const currentSeed =
+      this.phase === "drill" && this.drillIndex >= 1
+        ? this.unit.drillSeeds[this.drillIndex - 1]
+        : undefined;
+
+    const state: PhaseUpdate = {
+      phase: this.phase,
+      difficulty: this.difficulty,
+      unitId: this.unit.id,
+      unitTitle: this.unit.title,
+      cefrBand: this.unit.cefrBand,
+      structures: this.unit.structures,
+      ...(this.phase === "drill" || this.phase === "lesson"
+        ? { drillIndex: this.drillIndex, drillTotal: DRILL_TOTAL }
+        : {}),
+      ...(currentSeed ? { drillPrompt: currentSeed } : {}),
+      ...(drillStatus ? { drillStatus } : {}),
+      ...(this.phase === "conversation" ? { mission: this.unit.summary } : {}),
+      ...(this.difficulty === "stretched"
+        ? {
+            stretchHint: this.unit.b1Stretch.upgrades[0] ?? this.unit.b1Stretch.stretchPrompt,
+            stretchConnectors: this.unit.b1Stretch.connectors,
+          }
+        : {}),
+      ...(this.phase === "micro_drill" && this.pendingMicroDrill ? { microDrillTip: this.pendingMicroDrill } : {}),
+    };
+    this.deps.send({ type: "phase_update", state });
+  }
+
+  private buildPromptContext(): TutorPromptContext | undefined {
+    if (!this.unit) return undefined;
+    return {
+      unit: this.unit,
+      phase: this.phase,
+      difficulty: this.difficulty,
+      drillIndex: this.drillIndex,
+      drillTotal: DRILL_TOTAL,
+      drillAttempts: this.drillAttempts,
+      activeTask: this.activeTask,
+      weakPatterns: this.priorWeakPatterns,
+      pendingMicroDrill: this.pendingMicroDrill,
+    };
   }
 
   private pendingText(extra = ""): string {
@@ -179,14 +411,12 @@ export class Session {
     return !this.bot && this.recentBot !== null && Date.now() < this.recentBot.until && isEcho(heard, this.recentBot.text);
   }
 
-  /** Returns true when the bot was cut off and the heard text should start a new learner turn. */
   private tryInterrupt(heard: string): boolean {
     const bot = this.bot;
     if (!bot) return true;
     if (!isBargeIn(heard, bot.text)) return false;
     bot.abort.abort();
     this.deps.send({ type: "interrupt", turnId: bot.turnId });
-    // Provisional until the phone reports how much was actually spoken aloud.
     this.setSpoken(bot, bot.text);
     this.interruptedBots.set(bot.turnId, bot);
     this.endBotTurn();
@@ -219,19 +449,30 @@ export class Session {
     const previousBotLine = this.history.findLast((entry) => entry.role === "assistant")?.content ?? null;
     const turnId = ++this.turnId;
 
+    this.learnerTurns += 1;
     this.history.push({ role: "user", content: utterance });
     this.deps.send({ type: "user_turn", turnId, text: utterance });
 
     void this.runTutor(turnId);
-    void this.runCoach(turnId, { utterance, previousBotLine, lowWords });
+    void this.runCoach(turnId, {
+      utterance,
+      previousBotLine,
+      lowWords,
+      targetUnitTitle: this.unit?.title,
+      targetPatterns: this.unit?.structures.map((s) => s.pattern),
+    });
   }
 
-  private async runTutor(turnId: number): Promise<void> {
+  private async runTutor(turnId: number, options?: { syntheticUserPrompt?: string }): Promise<void> {
     const bot: BotTurn = { turnId, text: "", abort: new AbortController(), entry: null, expiry: null };
     this.bot = bot;
     const startedAt = Date.now();
     const tts = this.deps.tts ?? null;
     const sentences = tts ? new SentenceBuffer() : null;
+    const phaseAtStart = this.phase;
+    const hadPendingMicroDrill = phaseAtStart === "conversation" && this.pendingMicroDrill !== null;
+    const usesControlTag = this.unit !== null && (phaseAtStart === "drill" || phaseAtStart === "micro_drill");
+    const stripper = new ControlTagStripper(usesControlTag);
     let ttsStarted = false;
     let ttsFailed = false;
     let ttsChain: Promise<void> = Promise.resolve();
@@ -261,8 +502,8 @@ export class Session {
       });
     };
 
-    const say = (delta: string) => {
-      if (bot.abort.signal.aborted) return;
+    const emitText = (delta: string) => {
+      if (!delta || bot.abort.signal.aborted) return;
       if (!bot.text) this.deps.send({ type: "latency", turnId, firstTextMs: Date.now() - startedAt });
       bot.text += delta;
       this.deps.send({ type: "reply_delta", turnId, text: delta });
@@ -271,13 +512,25 @@ export class Session {
       }
     };
 
-    try {
-      const result = await this.deps.tutor.reply([...this.history], say, bot.abort.signal);
+    const say = (rawDelta: string) => {
       if (bot.abort.signal.aborted) return;
-      if (result.refused) say(bot.text ? ` ${REFUSAL_LINE}` : REFUSAL_LINE);
+      emitText(stripper.push(rawDelta));
+    };
+
+    const messages: ChatMessage[] = options?.syntheticUserPrompt
+      ? [...this.history, { role: "user", content: options.syntheticUserPrompt }]
+      : [...this.history];
+
+    try {
+      const result = await this.deps.tutor.reply(messages, say, bot.abort.signal, this.buildPromptContext());
+      if (bot.abort.signal.aborted) return;
+      emitText(stripper.flush());
+      if (result.refused) emitText(bot.text ? ` ${REFUSAL_LINE}` : REFUSAL_LINE);
       bot.entry = { role: "assistant", content: bot.text };
       this.history.push(bot.entry);
       this.deps.send({ type: "reply_done", turnId });
+
+      this.applyPhaseTransition(phaseAtStart, stripper.result, hadPendingMicroDrill);
 
       if (sentences) {
         const tail = sentences.flush();
@@ -292,7 +545,6 @@ export class Session {
         }
       }
 
-      // If the phone never confirms the speech ended, stop treating the bot as talking.
       const speakingMs = (bot.text.length / 10) * 1000 + 3000;
       bot.expiry = setTimeout(() => {
         if (this.bot === bot) this.endBotTurn();
@@ -304,12 +556,124 @@ export class Session {
     }
   }
 
+  private applyPhaseTransition(
+    phaseAtStart: SessionPhase,
+    verdict: "pass" | "retry" | null,
+    hadPendingMicroDrill: boolean,
+  ): void {
+    if (!this.unit) return;
+
+    if (phaseAtStart === "drill") {
+      if (verdict === "retry") {
+        this.drillAttempts += 1;
+        this.cleanFirstTryDrills = 0;
+        if (this.difficulty === "stretched" && this.drillAttempts >= MAX_DRILL_ATTEMPTS) {
+          this.difficulty = "base";
+        }
+        if (this.drillAttempts >= MAX_DRILL_ATTEMPTS) {
+          this.drillAttempts = 0;
+          this.advanceAfterDrill();
+        } else {
+          this.emitPhaseUpdate("retry");
+        }
+        return;
+      }
+
+      this.drillsCompleted += 1;
+      if (this.drillAttempts === 0) {
+        this.cleanFirstTryDrills += 1;
+        if (this.cleanFirstTryDrills >= 2 && this.difficulty === "base") {
+          this.difficulty = "stretched";
+          this.reachedStretch = true;
+        }
+      }
+      this.drillAttempts = 0;
+      this.advanceAfterDrill();
+      return;
+    }
+
+    if (phaseAtStart === "micro_drill") {
+      if (verdict === "retry" && this.drillAttempts + 1 < MAX_DRILL_ATTEMPTS) {
+        this.drillAttempts += 1;
+        this.emitPhaseUpdate("retry");
+        return;
+      }
+      this.pendingMicroDrill = null;
+      this.drillAttempts = 0;
+      this.phase = "conversation";
+      this.emitPhaseUpdate();
+      return;
+    }
+
+    if (phaseAtStart === "conversation" && hadPendingMicroDrill && this.pendingMicroDrill) {
+      this.phase = "micro_drill";
+      this.drillAttempts = 0;
+      this.emitPhaseUpdate("prompt");
+    }
+  }
+
+  private advanceAfterDrill(): void {
+    if (this.drillIndex < DRILL_TOTAL) {
+      this.drillIndex += 1;
+      this.emitPhaseUpdate("prompt");
+    } else {
+      this.phase = "conversation";
+      this.emitPhaseUpdate();
+    }
+  }
+
   private async runCoach(turnId: number, input: Parameters<Coach["card"]>[0]): Promise<void> {
     try {
       const card = await this.deps.coach.card(input);
-      if (!this.closed) this.deps.send({ type: "card", turnId, card });
+      if (this.closed) return;
+      this.cards.push(card);
+      this.deps.send({ type: "card", turnId, card });
+      this.applyCoachSignals(card, input.utterance);
     } catch (error) {
       console.error(`[coach] turn ${turnId}: ${describe(error)}`);
+    }
+  }
+
+  private applyCoachSignals(card: Card, utterance: string): void {
+    if (!this.unit) return;
+
+    if (card.was_fine) {
+      this.naturalTurns += 1;
+      if (this.phase === "conversation") {
+        this.consecutiveNaturalTurns += 1;
+        this.stretchFriction = 0;
+        if (this.consecutiveNaturalTurns >= 2 && this.difficulty === "base") {
+          this.difficulty = "stretched";
+          this.reachedStretch = true;
+          this.emitPhaseUpdate();
+        }
+      }
+      return;
+    }
+
+    this.consecutiveNaturalTurns = 0;
+    const category = card.pattern_category;
+    const seenCount = category ? (this.sessionPatternCounts.get(category) ?? 0) + 1 : 1;
+    if (category) this.sessionPatternCounts.set(category, seenCount);
+
+    if (this.phase === "conversation") {
+      const isMajorOrRepeated = card.severity === "major" || seenCount >= 2;
+      if (isMajorOrRepeated) {
+        const firstNote = card.structure_notes[0];
+        this.pendingMicroDrill = firstNote ?? {
+          issue: utterance,
+          fix: card.natural_version,
+          why: card.pattern_label ?? "Key structure",
+        };
+        if (this.difficulty === "stretched") {
+          this.stretchFriction += 1;
+          if (this.stretchFriction >= 2) {
+            this.difficulty = "base";
+            this.stretchFriction = 0;
+            this.emitPhaseUpdate();
+          }
+        }
+      }
     }
   }
 }

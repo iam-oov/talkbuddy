@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: talkbuddy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: talkbuddy
+      POSTGRES_PASSWORD: talkbuddy_dev_password
+      POSTGRES_DB: talkbuddy
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - talkbuddy_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U talkbuddy -d talkbuddy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  talkbuddy_pgdata:

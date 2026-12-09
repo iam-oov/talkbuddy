@@ -5,12 +5,13 @@ import type { Coach } from "./session";
 
 export function createCoach(model: LanguageModel): Coach {
   return {
-    async card({ utterance, previousBotLine, lowWords }) {
+    async card({ utterance, previousBotLine, lowWords, targetUnitTitle, targetPatterns }) {
       const lowList = lowWords.length
         ? lowWords.map((entry) => `${entry.word} (${Math.round(entry.accuracy)}/100)`).join(", ")
         : "none";
       const user = [
-        previousBotLine ? `The conversation partner had just said: "${previousBotLine}"` : "",
+        targetUnitTitle ? `Today's target unit: "${targetUnitTitle}" (patterns: ${targetPatterns?.join(", ") ?? ""})` : "",
+        previousBotLine ? `The tutor had just said: "${previousBotLine}"` : "",
         `The learner said: "${utterance}"`,
         `Words the pronunciation scorer rated low: ${lowList}`,
       ]
@@ -22,7 +23,10 @@ export function createCoach(model: LanguageModel): Coach {
   };
 }
 
-/** The schema cannot cap list length, so the two-note limit is enforced here. */
 export function limitCard(card: Card): Card {
-  return { ...card, structure_notes: card.structure_notes.slice(0, 2) };
+  return {
+    ...card,
+    severity: card.was_fine ? "none" : card.severity === "none" ? "minor" : card.severity,
+    structure_notes: card.structure_notes.slice(0, 2),
+  };
 }

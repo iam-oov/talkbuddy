@@ -20,26 +20,12 @@ interface VoiceCatalogEntry {
 }
 
 export const DEVICE_VOICE_ID = "device";
-export const DEFAULT_VOICE_ID = "azure-ava";
+export const DEFAULT_VOICE_ID = "deepgram-thalia";
 
 const hasAzure = (env: Env) => Boolean(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION);
 const hasDeepgram = (env: Env) => Boolean(env.DEEPGRAM_API_KEY);
 
 const CATALOG: VoiceCatalogEntry[] = [
-  {
-    id: "azure-ava",
-    label: "Ava (Neural)",
-    provider: "Azure",
-    isAvailable: hasAzure,
-    create: (env) => createAzureSynthesizer(env.AZURE_SPEECH_KEY!, env.AZURE_SPEECH_REGION!, "en-US-AvaMultilingualNeural"),
-  },
-  {
-    id: "azure-andrew",
-    label: "Andrew (Neural)",
-    provider: "Azure",
-    isAvailable: hasAzure,
-    create: (env) => createAzureSynthesizer(env.AZURE_SPEECH_KEY!, env.AZURE_SPEECH_REGION!, "en-US-AndrewMultilingualNeural"),
-  },
   {
     id: "deepgram-thalia",
     label: "Thalia (Aura-2)",
@@ -53,6 +39,20 @@ const CATALOG: VoiceCatalogEntry[] = [
     provider: "Deepgram",
     isAvailable: hasDeepgram,
     create: (env) => createDeepgramSynthesizer(env.DEEPGRAM_API_KEY!, "aura-2-apollo-en"),
+  },
+  {
+    id: "azure-ava",
+    label: "Ava (Neural)",
+    provider: "Azure",
+    isAvailable: hasAzure,
+    create: (env) => createAzureSynthesizer(env.AZURE_SPEECH_KEY!, env.AZURE_SPEECH_REGION!, "en-US-AvaMultilingualNeural"),
+  },
+  {
+    id: "azure-andrew",
+    label: "Andrew (Neural)",
+    provider: "Azure",
+    isAvailable: hasAzure,
+    create: (env) => createAzureSynthesizer(env.AZURE_SPEECH_KEY!, env.AZURE_SPEECH_REGION!, "en-US-AndrewMultilingualNeural"),
   },
   {
     id: DEVICE_VOICE_ID,
@@ -70,6 +70,10 @@ export function listVoices(env: Env = process.env): VoiceOption[] {
     provider,
     available: isAvailable(env),
   }));
+}
+
+export function defaultVoiceId(env: Env = process.env): string {
+  return CATALOG.find((entry) => entry.isAvailable(env))?.id ?? DEVICE_VOICE_ID;
 }
 
 export function resolveVoice(id: string, env: Env = process.env): SpeechSynthesizer | null | undefined {

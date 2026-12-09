@@ -7,6 +7,7 @@ import 'package:talkbuddy/audio/speaker.dart';
 import 'package:talkbuddy/models.dart';
 import 'package:talkbuddy/session/session_controller.dart';
 import 'package:talkbuddy/ui/correction_card.dart';
+import 'package:talkbuddy/ui/recap_screen.dart';
 
 void main() {
   test('SentenceBuffer releases each sentence as soon as it is complete', () {
@@ -92,5 +93,61 @@ void main() {
     expect(voice.id, 'deepgram-thalia');
     expect(voice.shortLabel, 'Thalia');
     expect(voice.available, isTrue);
+  });
+
+  test('LivePhaseState parses adaptive B1 stretch fields from backend JSON', () {
+    final phase = LivePhaseState.fromJson({
+      'phase': 'drill',
+      'difficulty': 'stretched',
+      'unitId': 'unit-1',
+      'unitTitle': 'Right Now vs. Routines',
+      'cefrBand': 'A2',
+      'structures': [
+        {
+          'pattern': 'am / is / are + verb-ing',
+          'explanation': 'Use for actions happening now.',
+          'examples': ['I am practicing English.'],
+        },
+      ],
+      'drillIndex': 3,
+      'drillTotal': 3,
+      'drillPrompt': 'Contrast your routine with tonight.',
+      'stretchHint': 'Combine clauses with although or while.',
+      'stretchConnectors': ['while', 'even though'],
+    });
+    expect(phase.isStretched, isTrue);
+    expect(phase.drillIndex, 3);
+    expect(phase.stretchConnectors, ['while', 'even though']);
+  });
+
+  testWidgets('RecapScreen renders mastery status, B1 stretch badge, and next micro-task', (tester) async {
+    var closed = false;
+    await tester.pumpWidget(MaterialApp(
+      home: RecapScreen(
+        recap: const SessionRecap(
+          sessionId: 's1',
+          unitId: 'u1',
+          unitTitle: 'Right Now vs. Routines',
+          summary: 'Solid work contrasting habits and current projects.',
+          wins: ['Used am + -ing cleanly.'],
+          focusNext: ['Watch irregular past verbs.'],
+          unitStatus: 'mastered',
+          drillsCompleted: 3,
+          turnsCount: 6,
+          naturalTurns: 5,
+          reachedStretch: true,
+          nextTaskTitle: 'Tell a quick story',
+          nextTaskDescription: 'Use 3 past-tense verbs next session.',
+        ),
+        onDone: () => closed = true,
+      ),
+    ));
+
+    expect(find.text('Unit Mastered'), findsOneWidget);
+    expect(find.text('B1 Stretch Reached'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Tell a quick story'), 200);
+    expect(find.text('Tell a quick story'), findsOneWidget);
+    await tester.tap(find.text('Back to Home'));
+    expect(closed, isTrue);
   });
 }
