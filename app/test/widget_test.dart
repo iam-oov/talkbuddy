@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:talkbuddy/audio/pcm_speaker.dart';
 import 'package:talkbuddy/audio/speaker.dart';
 import 'package:talkbuddy/models.dart';
+import 'package:talkbuddy/session/session_controller.dart';
 import 'package:talkbuddy/ui/correction_card.dart';
 
 void main() {
@@ -40,7 +44,7 @@ void main() {
     expect(find.text('More natural'), findsNothing);
   });
 
-  testWidgets('a correction hides the full sentence until the eye is tapped', (tester) async {
+  testWidgets('a correction always shows the natural sentence inline without a toggle', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
         body: CorrectionCardView(
@@ -54,14 +58,39 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('I went to the store yesterday.'), findsNothing);
+    expect(find.text('I went to the store yesterday.'), findsOneWidget);
     expect(find.textContaining('I went', findRichText: true), findsWidgets);
     expect(find.textContaining('thought', findRichText: true), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.byIcon(Icons.visibility_off), findsNothing);
+    expect(find.byType(IconButton), findsNothing);
+  });
 
-    await tester.tap(find.byIcon(Icons.visibility_off));
-    await tester.pump();
+  test('decodeAudioFrame splits 4-byte turnId and PCM payload', () {
+    final frame = Uint8List.fromList([0, 0, 0, 7, 10, 20, 30, 40]);
+    final decoded = decodeAudioFrame(frame);
+    expect(decoded, isNotNull);
+    expect(decoded!.$1, 7);
+    expect(decoded.$2, Uint8List.fromList([10, 20, 30, 40]));
+    expect(decodeAudioFrame(Uint8List.fromList([0, 0, 0, 7])), isNull);
+  });
 
-    expect(find.text('I went to the store yesterday.'), findsOneWidget);
-    expect(find.byIcon(Icons.visibility), findsOneWidget);
+  test('spokenTextForBytes keeps only sentences that started playing', () {
+    const marks = [(0, 'Sounds fun!'), (48000, 'What did you cook?')];
+    expect(spokenTextForBytes(marks, 0), '');
+    expect(spokenTextForBytes(marks, 24000), 'Sounds fun!');
+    expect(spokenTextForBytes(marks, 50000), 'Sounds fun! What did you cook?');
+  });
+
+  test('VoiceOption parses JSON and produces compact AppBar label', () {
+    final voice = VoiceOption.fromJson({
+      'id': 'deepgram-thalia',
+      'label': 'Thalia (Aura-2)',
+      'provider': 'Deepgram',
+      'available': true,
+    });
+    expect(voice.id, 'deepgram-thalia');
+    expect(voice.shortLabel, 'Thalia');
+    expect(voice.available, isTrue);
   });
 }

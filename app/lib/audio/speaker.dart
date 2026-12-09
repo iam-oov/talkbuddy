@@ -1,6 +1,9 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:flutter_tts/flutter_tts.dart';
+
+import 'pcm_speaker.dart';
 
 /// Splits streamed text into sentences as soon as each one is complete.
 class SentenceBuffer {
@@ -27,13 +30,14 @@ class SentenceBuffer {
   }
 }
 
-/// Speaks a streamed reply sentence by sentence and can be cut off mid-reply.
 class Speaker {
   final FlutterTts _tts = FlutterTts();
+  final PcmSpeaker _pcm = PcmSpeaker();
   final Queue<String> _queue = Queue<String>();
   final StringBuffer _spoken = StringBuffer();
   SentenceBuffer _sentences = SentenceBuffer();
   bool _replyDone = false;
+  bool _serverMode = false;
   int _generation = 0;
   int _pumping = -1;
 
@@ -44,20 +48,51 @@ class Speaker {
     await _tts.setLanguage('en-US');
     await _tts.setSpeechRate(0.5);
     await _tts.awaitSpeakCompletion(true);
+    _pcm.onIdle = () => onIdle?.call();
   }
 
-  void startReply() {
+  Future<void> enterCall() => _pcm.setCallAudio(true);
+
+  Future<void> leaveCall() => _pcm.setCallAudio(false);
+
+  void startReply({required bool serverAudio}) {
+    _serverMode = serverAudio;
     _spoken.clear();
     _sentences = SentenceBuffer();
     _replyDone = false;
   }
 
+  void startServerAudio(int sampleRate) {
+    if (!_serverMode) {
+      _generation++;
+      _queue.clear();
+      _sentences = SentenceBuffer();
+      _tts.stop();
+    }
+    _serverMode = true;
+    _pcm.startReply(sampleRate);
+  }
+
+  void markServerSentence(String text) {
+    if (_serverMode) _pcm.markSentence(text);
+  }
+
+  void addAudio(Uint8List pcm) {
+    if (_serverMode) _pcm.addAudio(pcm);
+  }
+
+  void finishServerAudio() {
+    if (_serverMode) _pcm.finishReply();
+  }
+
   void addText(String delta) {
+    if (_serverMode) return;
     _queue.addAll(_sentences.add(delta));
     _pump();
   }
 
   void finishReply() {
+    if (_serverMode) return;
     final rest = _sentences.flush();
     if (rest != null) _queue.add(rest);
     _replyDone = true;
@@ -66,6 +101,10 @@ class Speaker {
 
   /// Stops talking now and returns only what was fully spoken aloud.
   Future<String> interrupt() async {
+    if (_serverMode) {
+      _serverMode = false;
+      return _pcm.interrupt();
+    }
     _generation++;
     _queue.clear();
     _sentences = SentenceBuffer();
@@ -75,7 +114,10 @@ class Speaker {
     return spoken;
   }
 
-  Future<void> dispose() => _tts.stop();
+  Future<void> dispose() async {
+    await _pcm.dispose();
+    await _tts.stop();
+  }
 
   Future<void> _pump() async {
     final generation = _generation;

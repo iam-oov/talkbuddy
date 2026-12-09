@@ -1,6 +1,8 @@
 import type { ChatMessage } from "./llm/language-model";
 import { INTERRUPTED_MARK, REFUSAL_LINE } from "./prompts";
 import type { Card, ClientMessage, ServerMessage } from "./protocol";
+import { SentenceBuffer } from "./tts/sentence-buffer";
+import type { SpeechSynthesizer } from "./tts/synthesizer";
 
 export type { ChatMessage };
 
@@ -81,12 +83,22 @@ export class Session {
   private closed = false;
 
   constructor(
-    private deps: { send: (msg: ServerMessage) => void; tutor: Tutor; coach: Coach },
+    private deps: {
+      send: (msg: ServerMessage) => void;
+      sendAudio?: (turnId: number, pcm: Buffer) => void;
+      tutor: Tutor;
+      coach: Coach;
+      tts?: SpeechSynthesizer | null;
+    },
   ) {}
 
   /** Swaps the brain behind tutor and coach; the conversation history carries over. */
   useAgents(agents: { tutor: Tutor; coach: Coach }): void {
     this.deps = { ...this.deps, ...agents };
+  }
+
+  useVoice(tts: SpeechSynthesizer | null): void {
+    this.deps = { ...this.deps, tts };
   }
 
   handlePartial(text: string): void {
@@ -218,11 +230,45 @@ export class Session {
     const bot: BotTurn = { turnId, text: "", abort: new AbortController(), entry: null, expiry: null };
     this.bot = bot;
     const startedAt = Date.now();
+    const tts = this.deps.tts ?? null;
+    const sentences = tts ? new SentenceBuffer() : null;
+    let ttsStarted = false;
+    let ttsFailed = false;
+    let ttsChain: Promise<void> = Promise.resolve();
+
+    const enqueueSentence = (sentence: string) => {
+      if (!tts) return;
+      ttsChain = ttsChain.then(async () => {
+        if (bot.abort.signal.aborted || ttsFailed) return;
+        if (!ttsStarted) {
+          ttsStarted = true;
+          this.deps.send({ type: "tts_start", turnId, sampleRate: tts.sampleRate });
+        }
+        this.deps.send({ type: "tts_sentence", turnId, text: sentence });
+        try {
+          await tts.synthesize({
+            text: sentence,
+            signal: bot.abort.signal,
+            onAudio: (chunk) => {
+              if (!bot.abort.signal.aborted) this.deps.sendAudio?.(turnId, chunk);
+            },
+          });
+        } catch (error) {
+          if (bot.abort.signal.aborted) return;
+          ttsFailed = true;
+          this.deps.send({ type: "error", message: `Voice: ${describe(error)}` });
+        }
+      });
+    };
+
     const say = (delta: string) => {
       if (bot.abort.signal.aborted) return;
       if (!bot.text) this.deps.send({ type: "latency", turnId, firstTextMs: Date.now() - startedAt });
       bot.text += delta;
       this.deps.send({ type: "reply_delta", turnId, text: delta });
+      if (sentences) {
+        for (const sentence of sentences.add(delta)) enqueueSentence(sentence);
+      }
     };
 
     try {
@@ -232,6 +278,20 @@ export class Session {
       bot.entry = { role: "assistant", content: bot.text };
       this.history.push(bot.entry);
       this.deps.send({ type: "reply_done", turnId });
+
+      if (sentences) {
+        const tail = sentences.flush();
+        if (tail) enqueueSentence(tail);
+        await ttsChain;
+        if (bot.abort.signal.aborted) return;
+        if (ttsStarted) {
+          this.deps.send({ type: "tts_end", turnId });
+        } else if (this.bot === bot) {
+          this.endBotTurn();
+          return;
+        }
+      }
+
       // If the phone never confirms the speech ended, stop treating the bot as talking.
       const speakingMs = (bot.text.length / 10) * 1000 + 3000;
       bot.expiry = setTimeout(() => {

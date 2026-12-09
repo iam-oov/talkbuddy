@@ -10,6 +10,12 @@ import '../audio/mic_stream.dart';
 import '../audio/speaker.dart';
 import '../models.dart';
 
+(int, Uint8List)? decodeAudioFrame(Uint8List frame) {
+  if (frame.length <= 4) return null;
+  final turnId = ByteData.sublistView(frame, 0, 4).getUint32(0, Endian.big);
+  return (turnId, Uint8List.sublistView(frame, 4));
+}
+
 const backendUrl = String.fromEnvironment(
   'BACKEND_WS',
   defaultValue: 'ws://127.0.0.1:8787/session',
@@ -25,6 +31,7 @@ class SessionController extends ChangeNotifier {
   WebSocketChannel? _channel;
   StreamSubscription<Uint8List>? _micSubscription;
   final Set<int> _cutTurns = {};
+  final Set<int> _finishedTurns = {};
   int? _speakingTurnId;
 
   final List<Turn> turns = [];
@@ -35,10 +42,15 @@ class SessionController extends ChangeNotifier {
   int? lastLatencyMs;
   List<ModelOption> models = [];
   String modelId = 'claude-sonnet-5-5';
+  List<VoiceOption> voices = [];
+  String voiceId = 'azure-ava';
+  bool _userPickedVoice = false;
 
   bool get inCall => state != SessionState.offline;
 
   ModelOption? get selectedModel => models.where((model) => model.id == modelId).firstOrNull;
+
+  VoiceOption? get selectedVoice => voices.where((voice) => voice.id == voiceId).firstOrNull;
 
   Future<void> loadModels() async {
     final client = HttpClient();
@@ -48,7 +60,12 @@ class SessionController extends ChangeNotifier {
       _authHeaders.forEach(request.headers.set);
       final response = await request.close();
       final body = await response.transform(utf8.decoder).join();
-      _applyModels((jsonDecode(body) as Map<String, dynamic>)['models'] as List<dynamic>);
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      _applyModels(decoded['models'] as List<dynamic>);
+      final rawVoices = decoded['voices'] as List<dynamic>?;
+      if (rawVoices != null) {
+        _applyVoices(rawVoices, defaultVoice: decoded['voice'] as String?);
+      }
     } catch (_) {
     } finally {
       client.close();
@@ -61,14 +78,29 @@ class SessionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void selectVoice(String id) {
+    voiceId = id;
+    _userPickedVoice = true;
+    _send({'type': 'set_voice', 'voice': id});
+    notifyListeners();
+  }
+
   void _applyModels(List<dynamic> raw) {
     models = [for (final entry in raw) ModelOption.fromJson(entry as Map<String, dynamic>)];
+    notifyListeners();
+  }
+
+  void _applyVoices(List<dynamic> raw, {String? defaultVoice}) {
+    voices = [for (final entry in raw) VoiceOption.fromJson(entry as Map<String, dynamic>)];
+    if (!_userPickedVoice && defaultVoice != null) voiceId = defaultVoice;
     notifyListeners();
   }
 
   Future<void> start() async {
     error = null;
     turns.clear();
+    _cutTurns.clear();
+    _finishedTurns.clear();
     partial = '';
     lastLatencyMs = null;
     _setState(SessionState.connecting);
@@ -112,14 +144,29 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<void> _onMessage(dynamic raw) async {
-    if (raw is! String || _channel == null) return;
+    if (_channel == null) return;
+    if (raw is Uint8List) {
+      _onAudioFrame(raw);
+      return;
+    }
+    if (raw is List<int>) {
+      _onAudioFrame(Uint8List.fromList(raw));
+      return;
+    }
+    if (raw is! String) return;
     final msg = jsonDecode(raw) as Map<String, dynamic>;
     switch (msg['type']) {
       case 'ready':
         _applyModels(msg['models'] as List<dynamic>);
+        final rawVoices = msg['voices'] as List<dynamic>?;
+        if (rawVoices != null) {
+          _applyVoices(rawVoices, defaultVoice: msg['voice'] as String?);
+        }
         _send({'type': 'config', 'silenceMs': silenceMs});
         if (msg['model'] != modelId) _send({'type': 'set_model', 'model': modelId});
+        if (msg['voice'] != null && msg['voice'] != voiceId) _send({'type': 'set_voice', 'voice': voiceId});
         final audio = await _mic.start();
+        await _speaker.enterCall();
         _micSubscription = audio.listen((chunk) => _channel?.sink.add(chunk));
         _setState(SessionState.listening);
       case 'partial':
@@ -134,15 +181,26 @@ class SessionController extends ChangeNotifier {
         if (_cutTurns.contains(turnId)) return;
         if (_speakingTurnId != turnId) {
           _speakingTurnId = turnId;
-          _speaker.startReply();
+          _speaker.startReply(serverAudio: voiceId != 'device');
           turns.add(Turn(turnId: turnId, isUser: false));
         }
         final delta = msg['text'] as String;
-        turns.last.text += delta;
+        final botTurn = turns.lastWhere((t) => !t.isUser && t.turnId == turnId);
+        botTurn.text += delta;
         _speaker.addText(delta);
         _setState(SessionState.speaking);
       case 'reply_done':
         if (_speakingTurnId == msg['turnId']) _speaker.finishReply();
+      case 'tts_start':
+        final turnId = msg['turnId'] as int;
+        if (_cutTurns.contains(turnId) || _speakingTurnId != turnId) return;
+        _speaker.startServerAudio(msg['sampleRate'] as int);
+      case 'tts_sentence':
+        final turnId = msg['turnId'] as int;
+        if (_cutTurns.contains(turnId) || _speakingTurnId != turnId) return;
+        _speaker.markServerSentence(msg['text'] as String);
+      case 'tts_end':
+        if (_speakingTurnId == msg['turnId']) _speaker.finishServerAudio();
       case 'interrupt':
         await _onInterrupt(msg['turnId'] as int);
       case 'card':
@@ -154,6 +212,9 @@ class SessionController extends ChangeNotifier {
       case 'model':
         modelId = msg['model'] as String;
         notifyListeners();
+      case 'voice':
+        voiceId = msg['voice'] as String;
+        notifyListeners();
       case 'latency':
         lastLatencyMs = msg['firstTextMs'] as int;
       case 'error':
@@ -162,13 +223,25 @@ class SessionController extends ChangeNotifier {
     }
   }
 
-  /// The learner talked over the bot: go quiet at once and keep only what was heard.
+  void _onAudioFrame(Uint8List frame) {
+    final decoded = decodeAudioFrame(frame);
+    if (decoded == null) return;
+    final (turnId, pcm) = decoded;
+    if (_cutTurns.contains(turnId) || _speakingTurnId != turnId) return;
+    _speaker.addAudio(pcm);
+  }
+
   Future<void> _onInterrupt(int turnId) async {
     _cutTurns.add(turnId);
+    final index = turns.indexWhere((t) => !t.isUser && t.turnId == turnId);
+    if (_finishedTurns.contains(turnId)) {
+      final spoken = index >= 0 ? turns[index].text : '';
+      _send({'type': 'interrupted', 'turnId': turnId, 'spokenText': spoken});
+      return;
+    }
     final wasSpeaking = _speakingTurnId == turnId;
     _speakingTurnId = null;
     final spoken = wasSpeaking ? await _speaker.interrupt() : '';
-    final index = turns.indexWhere((t) => !t.isUser && t.turnId == turnId);
     if (index >= 0) {
       if (spoken.isEmpty) {
         turns.removeAt(index);
@@ -185,6 +258,7 @@ class SessionController extends ChangeNotifier {
   void _onSpeechFinished() {
     final turnId = _speakingTurnId;
     if (turnId == null) return;
+    _finishedTurns.add(turnId);
     _speakingTurnId = null;
     _send({'type': 'tts_done', 'turnId': turnId});
     _setState(SessionState.listening);
@@ -208,6 +282,7 @@ class SessionController extends ChangeNotifier {
     _micSubscription = null;
     await _mic.stop();
     await _speaker.interrupt();
+    await _speaker.leaveCall();
     _speakingTurnId = null;
     final channel = _channel;
     _channel = null;

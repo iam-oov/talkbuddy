@@ -5,6 +5,7 @@ import '../models.dart';
 import '../session/session_controller.dart';
 import 'correction_card.dart';
 import 'model_picker.dart';
+import 'voice_picker.dart';
 
 class ConversationScreen extends StatefulWidget {
   const ConversationScreen({super.key});
@@ -51,8 +52,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 Center(
                   child: Text('${_session.lastLatencyMs} ms', style: Theme.of(context).textTheme.labelSmall),
                 ),
+              VoicePicker(session: _session),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.only(right: 4),
                 child: ModelPicker(session: _session),
               ),
             ],

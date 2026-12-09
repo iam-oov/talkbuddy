@@ -68,3 +68,21 @@ class ModelOption {
   final String provider;
   final bool available;
 }
+
+class VoiceOption {
+  const VoiceOption({required this.id, required this.label, required this.provider, required this.available});
+
+  factory VoiceOption.fromJson(Map<String, dynamic> json) => VoiceOption(
+        id: json['id'] as String,
+        label: json['label'] as String,
+        provider: json['provider'] as String,
+        available: json['available'] as bool,
+      );
+
+  final String id;
+  final String label;
+  final String provider;
+  final bool available;
+
+  String get shortLabel => label.split(' ').first;
+}

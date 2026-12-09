@@ -19,6 +19,7 @@ class ModelPicker extends StatelessWidget {
         for (final model in session.models) _ModelItem(model: model, selected: model.id == session.modelId, session: session),
       ],
       builder: (context, controller, _) => TextButton.icon(
+        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
         onPressed: session.models.isEmpty
             ? session.loadModels
             : () => controller.isOpen ? controller.close() : controller.open(),

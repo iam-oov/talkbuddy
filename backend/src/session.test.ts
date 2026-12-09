@@ -3,6 +3,7 @@ import { limitCard } from "./coach";
 import { CardSchema, parseClientMessage, type Card, type ServerMessage } from "./protocol";
 import { isBargeIn, Session, type Coach, type Tutor } from "./session";
 import { extractLowWords } from "./speech";
+import type { SpeechSynthesizer } from "./tts/synthesizer";
 
 const fineCard: Card = { was_fine: true, natural_version: "ok", structure_notes: [], pronunciation: null };
 const segment = (text: string) => ({ text, lowWords: [] });
@@ -182,7 +183,87 @@ describe("helpers", () => {
 
   it("parses client messages and rejects junk", () => {
     expect(parseClientMessage('{"type":"config","silenceMs":3000}')).toEqual({ type: "config", silenceMs: 3000 });
+    expect(parseClientMessage('{"type":"set_voice","voice":"deepgram-thalia"}')).toEqual({
+      type: "set_voice",
+      voice: "deepgram-thalia",
+    });
     expect(parseClientMessage('{"type":"config","silenceMs":10}')).toBeNull();
     expect(parseClientMessage("nope")).toBeNull();
+  });
+});
+
+describe("server TTS streaming", () => {
+  it("streams sentences to the synthesizer and emits tts_start, audio frames, and tts_end", async () => {
+    const sent: ServerMessage[] = [];
+    const audio: { turnId: number; pcm: Buffer }[] = [];
+    const synthesized: string[] = [];
+    const { tutor, calls } = controllableTutor();
+    const coach: Coach = { card: vi.fn(async () => fineCard) };
+    const tts: SpeechSynthesizer = {
+      sampleRate: 24000,
+      async synthesize({ text, onAudio }) {
+        synthesized.push(text);
+        onAudio(Buffer.from([1, 2, 3, 4]));
+      },
+    };
+    const session = new Session({
+      send: (msg) => sent.push(msg),
+      sendAudio: (turnId, pcm) => audio.push({ turnId, pcm }),
+      tutor,
+      coach,
+      tts,
+    });
+
+    session.handleFinal(segment("Hi there"));
+    await vi.advanceTimersByTimeAsync(2000);
+    calls[0].finish("Sounds great! What did you do next?");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(synthesized).toEqual(["Sounds great!", "What did you do next?"]);
+    expect(sent.filter((m) => m.type === "tts_start")).toEqual([{ type: "tts_start", turnId: 1, sampleRate: 24000 }]);
+    expect(sent.filter((m) => m.type === "tts_sentence")).toEqual([
+      { type: "tts_sentence", turnId: 1, text: "Sounds great!" },
+      { type: "tts_sentence", turnId: 1, text: "What did you do next?" },
+    ]);
+    expect(sent.filter((m) => m.type === "tts_end")).toEqual([{ type: "tts_end", turnId: 1 }]);
+    expect(audio).toHaveLength(2);
+    expect(audio[0].turnId).toBe(1);
+  });
+
+  it("aborts in-flight TTS synthesis on barge-in and skips remaining sentences", async () => {
+    const sent: ServerMessage[] = [];
+    const synthesized: string[] = [];
+    let aborted = false;
+    let releaseFirst!: () => void;
+    const { tutor, calls } = controllableTutor();
+    const coach: Coach = { card: vi.fn(async () => fineCard) };
+    const tts: SpeechSynthesizer = {
+      sampleRate: 24000,
+      synthesize({ text, signal }) {
+        synthesized.push(text);
+        return new Promise((resolve) => {
+          signal.addEventListener("abort", () => {
+            aborted = true;
+            resolve();
+          });
+          releaseFirst = resolve;
+        });
+      },
+    };
+    const session = new Session({ send: (msg) => sent.push(msg), tutor, coach, tts });
+
+    session.handleFinal(segment("Tell me more"));
+    await vi.advanceTimersByTimeAsync(2000);
+    calls[0].finish("First sentence here. Second sentence here.");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    session.handlePartial("hold on a second");
+    releaseFirst();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(aborted).toBe(true);
+    expect(synthesized).toEqual(["First sentence here."]);
+    expect(sent.filter((m) => m.type === "tts_end")).toEqual([]);
   });
 });
