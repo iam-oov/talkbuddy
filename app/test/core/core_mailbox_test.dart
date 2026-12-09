@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -11,14 +12,32 @@ import 'package:talkbuddy/core/core_shell.dart';
 import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
 
 class _FakeIdentity implements IdentityProvider {
-  @override
-  Future<String?> silentIdToken() async => null;
+  _FakeIdentity({this.onSilent, this.interactiveToken = 'fake-google-id-token'});
+
+  final Future<String?> Function()? onSilent;
+  final String interactiveToken;
+  int silentCalls = 0;
 
   @override
-  Future<String> interactiveIdToken() async => 'fake-google-id-token';
+  Future<String?> silentIdToken() async {
+    silentCalls++;
+    if (onSilent != null) return onSilent!();
+    return null;
+  }
+
+  @override
+  Future<String> interactiveIdToken() async => interactiveToken;
 
   @override
   Future<void> signOut() async {}
+}
+
+String _jwtWithExp(DateTime exp) {
+  final header = base64Url.encode(utf8.encode(jsonEncode({'alg': 'RS256'}))).replaceAll('=', '');
+  final payload = base64Url
+      .encode(utf8.encode(jsonEncode({'sub': '123', 'exp': exp.millisecondsSinceEpoch ~/ 1000})))
+      .replaceAll('=', '');
+  return '$header.$payload.sig';
 }
 
 void main() {
@@ -110,5 +129,49 @@ void main() {
 
     expect(sentTexts, ['Add a slow playback button to replay the last tutor sentence']);
     expect(find.text('Add a slow playback button to replay the last tutor sentence'), findsOneWidget);
+  });
+
+  test('BrainSession caches fresh Google ID token, deduplicates refreshes, and times out stalled silent auth', () async {
+    final loginHttp = MockClient((request) async {
+      return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+    });
+
+    // Regression: concurrent calls right after signIn() must reuse the fresh token without hitting Credential Manager
+    final freshJwt = _jwtWithExp(DateTime.now().add(const Duration(minutes: 50)));
+    final id1 = _FakeIdentity(interactiveToken: freshJwt);
+    final s1 = BrainSession(client: CerebroClient(httpClient: loginHttp), identity: id1);
+    await s1.signIn();
+
+    final tokens = await Future.wait([
+      s1.freshGoogleIdToken(),
+      s1.freshGoogleIdToken(),
+      s1.freshGoogleIdToken(),
+    ]);
+    expect(tokens, [freshJwt, freshJwt, freshJwt]);
+    expect(id1.silentCalls, 0);
+
+    // Concurrent calls when token is expired deduplicate into one silentIdToken() call
+    final expiredJwt = _jwtWithExp(DateTime.now().subtract(const Duration(minutes: 1)));
+    final refreshedJwt = _jwtWithExp(DateTime.now().add(const Duration(minutes: 55)));
+    final gate = Completer<String?>();
+    final id2 = _FakeIdentity(interactiveToken: expiredJwt, onSilent: () => gate.future);
+    final s2 = BrainSession(client: CerebroClient(httpClient: loginHttp), identity: id2);
+    await s2.signIn();
+
+    final pending = Future.wait([s2.freshGoogleIdToken(), s2.freshGoogleIdToken(), s2.freshGoogleIdToken()]);
+    gate.complete(refreshedJwt);
+    expect(await pending, [refreshedJwt, refreshedJwt, refreshedJwt]);
+    expect(id2.silentCalls, 1);
+
+    // Stalled silentIdToken() times out cleanly instead of hanging HomeScreen forever
+    final stuck = Completer<String?>();
+    final id3 = _FakeIdentity(onSilent: () => stuck.future);
+    final s3 = BrainSession(
+      client: CerebroClient(httpClient: loginHttp),
+      identity: id3,
+      silentTimeout: const Duration(milliseconds: 30),
+    );
+    expect(await s3.freshGoogleIdToken(), isNull);
+    expect(id3.silentCalls, 1);
   });
 }

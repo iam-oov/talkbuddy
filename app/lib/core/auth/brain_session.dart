@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -7,19 +10,28 @@ import 'identity_provider.dart';
 enum SessionStatus { loading, signedOut, signedIn }
 
 class BrainSession extends ChangeNotifier {
-  BrainSession({required this.client, required this.identity, FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+  BrainSession({
+    required this.client,
+    required this.identity,
+    FlutterSecureStorage? storage,
+    this.silentTimeout = const Duration(seconds: 6),
+  }) : _storage = storage ?? const FlutterSecureStorage();
 
   final CerebroClient client;
   final IdentityProvider identity;
   final FlutterSecureStorage _storage;
+  final Duration silentTimeout;
 
   static const _tokenKey = 'cerebro_token';
   static const _userKey = 'cerebro_user';
+  static const _refreshBuffer = Duration(minutes: 5);
+  static const _fallbackTtl = Duration(minutes: 45);
 
   SessionStatus _status = SessionStatus.loading;
   String? _token;
   String? _googleIdToken;
+  DateTime? _googleIdTokenAcquiredAt;
+  Future<String?>? _refreshInFlight;
   String _userName = '';
   String? _error;
 
@@ -29,9 +41,9 @@ class BrainSession extends ChangeNotifier {
 
   Future<void> restore() async {
     final saved = await _safe<String?>(() => _storage.read(key: _tokenKey));
-    final freshIdToken = await _safe<String?>(identity.silentIdToken);
+    final freshIdToken = await _silentIdTokenWithTimeout();
     if (freshIdToken != null && freshIdToken.isNotEmpty) {
-      _googleIdToken = freshIdToken;
+      _cacheGoogleIdToken(freshIdToken);
     }
     if (saved != null && saved.isNotEmpty) {
       _token = saved;
@@ -48,7 +60,7 @@ class BrainSession extends ChangeNotifier {
     _set(SessionStatus.loading);
     try {
       final idToken = await identity.interactiveIdToken();
-      _googleIdToken = idToken;
+      _cacheGoogleIdToken(idToken);
       await _loginOrSignOut(idToken);
     } on SignInCanceled {
       _set(SessionStatus.signedOut);
@@ -61,6 +73,7 @@ class BrainSession extends ChangeNotifier {
   Future<void> signOut() async {
     _token = null;
     _googleIdToken = null;
+    _googleIdTokenAcquiredAt = null;
     _userName = '';
     await _safe(() => _storage.delete(key: _tokenKey));
     await _safe(() => _storage.delete(key: _userKey));
@@ -68,13 +81,56 @@ class BrainSession extends ChangeNotifier {
     _set(SessionStatus.signedOut);
   }
 
-  Future<String?> freshGoogleIdToken() async {
-    final silent = await _safe<String?>(identity.silentIdToken);
+  Future<String?> freshGoogleIdToken({bool forceRefresh = false}) async {
+    final cached = _googleIdToken;
+    if (!forceRefresh && cached != null && cached.isNotEmpty && _isTokenFresh(cached)) {
+      return cached;
+    }
+    final existing = _refreshInFlight;
+    if (existing != null) return existing;
+    final next = _refreshGoogleIdToken();
+    _refreshInFlight = next;
+    try {
+      return await next;
+    } finally {
+      if (identical(_refreshInFlight, next)) {
+        _refreshInFlight = null;
+      }
+    }
+  }
+
+  Future<String?> _refreshGoogleIdToken() async {
+    final silent = await _silentIdTokenWithTimeout();
     if (silent != null && silent.isNotEmpty) {
-      _googleIdToken = silent;
+      _cacheGoogleIdToken(silent);
       return silent;
     }
     return _googleIdToken;
+  }
+
+  Future<String?> _silentIdTokenWithTimeout() =>
+      _safe<String?>(() => identity.silentIdToken().timeout(silentTimeout, onTimeout: () => null));
+
+  void _cacheGoogleIdToken(String token) {
+    _googleIdToken = token;
+    _googleIdTokenAcquiredAt = DateTime.now();
+  }
+
+  bool _isTokenFresh(String token) {
+    final now = DateTime.now();
+    final parts = token.split('.');
+    if (parts.length == 3) {
+      try {
+        final decoded = utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+        final claims = jsonDecode(decoded);
+        if (claims is Map<String, dynamic> && claims['exp'] is num) {
+          final expiresAt = DateTime.fromMillisecondsSinceEpoch((claims['exp'] as num).toInt() * 1000);
+          return now.add(_refreshBuffer).isBefore(expiresAt);
+        }
+      } catch (_) {}
+    }
+    final acquiredAt = _googleIdTokenAcquiredAt;
+    return acquiredAt != null && now.difference(acquiredAt) < _fallbackTtl;
   }
 
   Future<T> withToken<T>(Future<T> Function(String token) action) async {
@@ -84,12 +140,12 @@ class BrainSession extends ChangeNotifier {
       return await action(token);
     } on CerebroException catch (e) {
       if (!e.sessionExpired) rethrow;
-      final idToken = await identity.silentIdToken();
+      final idToken = await _silentIdTokenWithTimeout();
       if (idToken == null) {
         await signOut();
         rethrow;
       }
-      _googleIdToken = idToken;
+      _cacheGoogleIdToken(idToken);
       await _login(idToken);
       return action(_token!);
     }
