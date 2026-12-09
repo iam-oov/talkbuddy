@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core_scope.dart';
 import '../widgets.dart';
+import 'brain_call_screen.dart';
 import 'cerebro_client.dart';
 
 class MailboxScreen extends StatefulWidget {
@@ -111,6 +112,16 @@ class _MailboxScreenState extends State<MailboxScreen> {
       appBar: AppBar(
         title: const Text('Suggestions'),
         actions: [
+          IconButton(
+            key: const Key('mailbox-call-brain'),
+            tooltip: 'Call Cerebro',
+            onPressed: () {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute<void>(builder: (_) => const BrainCallScreen()),
+              );
+            },
+            icon: const Icon(Icons.call_rounded),
+          ),
           IconButton(tooltip: 'Refresh', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
           IconButton(
             tooltip: 'Sign out',

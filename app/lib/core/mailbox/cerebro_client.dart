@@ -78,6 +78,54 @@ class CerebroAppStatus {
   final CerebroBuild? latest;
 }
 
+class FcmClientConfig {
+  const FcmClientConfig({
+    required this.projectId,
+    required this.applicationId,
+    required this.apiKey,
+    required this.senderId,
+  });
+
+  final String projectId;
+  final String applicationId;
+  final String apiKey;
+  final String senderId;
+
+  Map<String, String> toMap() => {
+        'projectId': projectId,
+        'applicationId': applicationId,
+        'apiKey': apiKey,
+        'senderId': senderId,
+      };
+
+  static FcmClientConfig? fromJson(Object? j) {
+    if (j is! Map<String, dynamic>) return null;
+    final projectId = j['projectId'] as String? ?? '';
+    final applicationId = j['applicationId'] as String? ?? '';
+    final apiKey = j['apiKey'] as String? ?? '';
+    final senderId = j['senderId'] as String? ?? '';
+    if (projectId.isEmpty || applicationId.isEmpty || apiKey.isEmpty || senderId.isEmpty) return null;
+    return FcmClientConfig(
+      projectId: projectId,
+      applicationId: applicationId,
+      apiKey: apiKey,
+      senderId: senderId,
+    );
+  }
+}
+
+class CerebroPushConfig {
+  const CerebroPushConfig({
+    required this.configured,
+    required this.voiceConfigured,
+    this.fcm,
+  });
+
+  final bool configured;
+  final bool voiceConfigured;
+  final FcmClientConfig? fcm;
+}
+
 class CerebroClient {
   CerebroClient({http.Client? httpClient, this.baseUrl = cerebroBaseUrl, this.appSlug = cerebroAppSlug})
       : _http = httpClient ?? http.Client();
@@ -118,6 +166,38 @@ class CerebroClient {
   Future<Uri> downloadLink(String token) async {
     final data = await _send('POST', '/api/apps/$appSlug/download-link', token: token);
     return Uri.parse(data['url'] as String);
+  }
+
+  Future<CerebroPushConfig> pushConfig(String token) async {
+    final data = await _send('GET', '/api/push/config?app=${Uri.encodeQueryComponent(appSlug)}', token: token);
+    return CerebroPushConfig(
+      configured: data['configured'] == true,
+      voiceConfigured: data['voiceConfigured'] == true,
+      fcm: FcmClientConfig.fromJson(data['fcm']),
+    );
+  }
+
+  Future<void> registerPushToken(String token, String fcmToken) async {
+    await _send(
+      'POST',
+      '/api/devices/push-token',
+      token: token,
+      body: {'app': appSlug, 'token': fcmToken, 'platform': 'android'},
+    );
+  }
+
+  Future<void> declineCall(String token, String callId) async {
+    await _send('POST', '/api/calls/${Uri.encodeComponent(callId)}/decline', token: token);
+  }
+
+  Uri voiceCallUri({String? callId}) {
+    final parsed = Uri.parse(baseUrl);
+    final wsScheme = parsed.scheme == 'https' ? 'wss' : 'ws';
+    return parsed.replace(
+      scheme: wsScheme,
+      path: '/api/apps/$appSlug/voice',
+      queryParameters: callId != null && callId.isNotEmpty ? {'callId': callId} : null,
+    );
   }
 
   Future<Map<String, dynamic>> _send(String method, String path, {String? token, Map<String, Object?>? body}) async {

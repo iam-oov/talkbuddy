@@ -1,15 +1,135 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:talkbuddy/audio/mic_stream.dart';
+import 'package:talkbuddy/audio/pcm_speaker.dart';
 import 'package:talkbuddy/core/auth/brain_session.dart';
 import 'package:talkbuddy/core/auth/identity_provider.dart';
 import 'package:talkbuddy/core/core_shell.dart';
+import 'package:talkbuddy/core/mailbox/brain_call_controller.dart';
+import 'package:talkbuddy/core/mailbox/brain_call_screen.dart';
 import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+class _FakeMic implements MicStream {
+  final StreamController<Uint8List> _controller = StreamController<Uint8List>.broadcast();
+
+  @override
+  Future<bool> hasPermission() async => true;
+
+  @override
+  Future<Stream<Uint8List>> start() async => _controller.stream;
+
+  void emitAudio(Uint8List bytes) => _controller.add(bytes);
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {
+    await _controller.close();
+  }
+}
+
+class _FakeSpeaker implements PcmSpeaker {
+  int startedSampleRate = 0;
+  int interrupts = 0;
+  final List<Uint8List> written = [];
+
+  @override
+  void Function()? onIdle;
+
+  @override
+  Future<void> setCallAudio(bool active) async {}
+
+  @override
+  void startReply(int sampleRate) {
+    startedSampleRate = sampleRate;
+  }
+
+  @override
+  void markSentence(String text) {}
+
+  @override
+  void addAudio(Uint8List pcm) {
+    written.add(pcm);
+  }
+
+  @override
+  void finishReply() {}
+
+  @override
+  Future<String> interrupt() async {
+    interrupts++;
+    return '';
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _FakeWebSocketChannel implements WebSocketChannel {
+  final StreamController<dynamic> incoming = StreamController<dynamic>.broadcast();
+  final List<dynamic> sent = [];
+  late final _FakeWebSocketSink _sink = _FakeWebSocketSink(sent, incoming);
+
+  @override
+  Future<void> get ready => Future.value();
+
+  @override
+  int? get closeCode => null;
+
+  @override
+  String? get closeReason => null;
+
+  @override
+  String? get protocol => null;
+
+  @override
+  Stream<dynamic> get stream => incoming.stream;
+
+  @override
+  WebSocketSink get sink => _sink;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeWebSocketSink implements WebSocketSink {
+  _FakeWebSocketSink(this._sent, this._incoming);
+
+  final List<dynamic> _sent;
+  final StreamController<dynamic> _incoming;
+  final Completer<void> _done = Completer<void>();
+
+  @override
+  void add(dynamic data) => _sent.add(data);
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) {}
+
+  @override
+  Future<void> addStream(Stream<dynamic> stream) async {
+    await for (final item in stream) {
+      _sent.add(item);
+    }
+  }
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {
+    if (!_done.isCompleted) _done.complete();
+    if (!_incoming.isClosed) await _incoming.close();
+  }
+
+  @override
+  Future<void> get done => _done.future;
+}
 
 class _FakeIdentity implements IdentityProvider {
   _FakeIdentity({this.onSilent, this.interactiveToken = 'fake-google-id-token'});
@@ -101,23 +221,43 @@ void main() {
       darkTheme: ThemeData.dark(),
       session: session,
       requireAuth: true,
+      callScreenBuilder: ({String? incomingCallId, String? initialReason}) => BrainCallScreen(
+        incomingCallId: incomingCallId,
+        initialReason: initialReason,
+        controller: BrainCallController(
+          session: session,
+          incomingCallId: incomingCallId,
+          initialReason: initialReason,
+          mic: _FakeMic(),
+          speaker: _FakeSpeaker(),
+        ),
+        autoStart: false,
+      ),
       home: const Scaffold(body: Center(child: Text('Tutor Home'))),
     ));
     await tester.pumpAndSettle();
 
-    // Signed out initially -> Sign-In gate shown, no Suggestions button yet
+    // Signed out initially -> Sign-In gate shown, no Call Cerebro button yet
     expect(find.byKey(const Key('core-sign-in')), findsOneWidget);
     expect(find.byKey(const Key('core-suggestions')), findsNothing);
 
-    // Tap Sign in with Google -> enters Tutor Home & reveals floating Suggestions button
+    // Tap Sign in with Google -> enters Tutor Home & reveals floating Call Cerebro button
     await tester.tap(find.byKey(const Key('core-sign-in')));
     await tester.pumpAndSettle();
 
     expect(find.text('Tutor Home'), findsOneWidget);
     expect(find.byKey(const Key('core-suggestions')), findsOneWidget);
 
-    // Open Mailbox and submit a suggestion to coordinating-brain
+    // Primary action opens voice-first BrainCallScreen
     await tester.tap(find.byKey(const Key('core-suggestions')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.text('Cerebro Call'), findsOneWidget);
+    expect(find.byKey(const Key('brain-call-text-mode')), findsOneWidget);
+
+    // Secondary keyboard button opens text MailboxScreen and submits a suggestion
+    await tester.tap(find.byKey(const Key('brain-call-text-mode')));
     await tester.pumpAndSettle();
 
     expect(find.text('Suggestions'), findsOneWidget);
@@ -129,6 +269,70 @@ void main() {
 
     expect(sentTexts, ['Add a slow playback button to replay the last tutor sentence']);
     expect(find.text('Add a slow playback button to replay the last tutor sentence'), findsOneWidget);
+  });
+
+  test('BrainCallController streams 16kHz mic PCM, plays 24kHz server PCM, handles transcripts and barge-in', () async {
+    final loginHttp = MockClient((request) async {
+      return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+    });
+    final session = BrainSession(client: CerebroClient(httpClient: loginHttp), identity: _FakeIdentity());
+    await session.signIn();
+
+    final fakeWs = _FakeWebSocketChannel();
+    final fakeMic = _FakeMic();
+    final fakeSpeaker = _FakeSpeaker();
+    Uri? connectedUri;
+    Map<String, String>? connectedHeaders;
+
+    final controller = BrainCallController(
+      session: session,
+      incomingCallId: 'call-99',
+      wsConnector: (uri, headers) {
+        connectedUri = uri;
+        connectedHeaders = headers;
+        return fakeWs;
+      },
+      mic: fakeMic,
+      speaker: fakeSpeaker,
+    );
+
+    await controller.start();
+    expect(connectedUri?.scheme, 'wss');
+    expect(connectedUri?.path, '/api/apps/talkbuddy/voice');
+    expect(connectedUri?.queryParameters['callId'], 'call-99');
+    expect(connectedHeaders?['Authorization'], 'Bearer brain-tok');
+
+    // Server ready transitions to active
+    fakeWs.incoming.add(jsonEncode({'type': 'ready', 'callId': 'call-99', 'reason': 'Build v3 ready'}));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(controller.status, BrainCallStatus.active);
+    expect(controller.reason, 'Build v3 ready');
+
+    // Mic audio forwards over WebSocket unless muted
+    final micChunk = Uint8List.fromList([1, 2, 3, 4]);
+    fakeMic.emitAudio(micChunk);
+    await Future<void>.delayed(Duration.zero);
+    controller.toggleMute();
+    fakeMic.emitAudio(Uint8List.fromList([5, 6]));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(fakeWs.sent.whereType<Uint8List>().length, 1);
+
+    // Server 24kHz PCM streams to speaker, transcripts & tool_events appear, interrupted triggers barge-in
+    fakeWs.incoming.add(Uint8List.fromList([9, 8, 7, 6]));
+    fakeWs.incoming.add(jsonEncode({'type': 'transcript', 'role': 'agent', 'text': 'Tu build v3 ya quedó listo.'}));
+    fakeWs.incoming.add(jsonEncode({'type': 'tool_event', 'summary': 'Request #7: approved'}));
+    fakeWs.incoming.add(jsonEncode({'type': 'interrupted'}));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(fakeSpeaker.startedSampleRate, 24000);
+    expect(fakeSpeaker.written.length, 1);
+    expect(fakeSpeaker.interrupts, 1);
+    expect(controller.transcript.length, 2);
+    expect(controller.transcript.last.role, 'tool');
+
+    await controller.hangUp();
+    expect(controller.status, BrainCallStatus.ended);
+    controller.dispose();
   });
 
   test('BrainSession caches fresh Google ID token, deduplicates refreshes, and times out stalled silent auth', () async {
