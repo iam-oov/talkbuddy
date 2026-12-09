@@ -80,9 +80,12 @@ Edit `/home/talkbuddy/talkbuddy/backend/.env`:
 
 | Variable | Value |
 |---|---|
-| `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | Same keys as your local `.env` |
+| `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION`, `DEEPGRAM_API_KEY` | Same keys as your local `.env` |
+| `DATABASE_URL` | PostgreSQL connection URL for the dedicated `talkbuddy` database |
+| `GOOGLE_WEB_CLIENT_ID` | Google OAuth Web client ID shared with `coordinating-brain` |
+| `ALLOWED_EMAILS` | Comma-separated allowlist of Google emails permitted to practice |
 | `PORT` | The port from step 1 |
-| `APP_TOKEN` | A long random value: `openssl rand -hex 32` |
+| `APP_TOKEN` | Optional static token for local scripts / deploy probes: `openssl rand -hex 32` |
 
 `APP_TOKEN` is required in production. The deploy fails if `/models` answers without it.
 

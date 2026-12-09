@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
-import 'ui/conversation_screen.dart';
+import 'core/core_scope.dart';
+import 'core/core_shell.dart';
+import 'session/session_controller.dart';
+import 'ui/call_screen.dart';
+import 'ui/home_screen.dart';
+import 'ui/recap_screen.dart';
 
 void main() => runApp(const TalkBuddyApp());
 
@@ -9,11 +14,58 @@ class TalkBuddyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return CoreShell(
       title: 'TalkBuddy',
       theme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.light),
       darkTheme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.dark),
-      home: const ConversationScreen(),
+      home: const TalkBuddyRoot(),
+    );
+  }
+}
+
+class TalkBuddyRoot extends StatefulWidget {
+  const TalkBuddyRoot({super.key});
+
+  @override
+  State<TalkBuddyRoot> createState() => _TalkBuddyRootState();
+}
+
+class _TalkBuddyRootState extends State<TalkBuddyRoot> {
+  SessionController? _session;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_session != null) return;
+    final brain = CoreScope.maybeOf(context);
+    final controller = SessionController(tokenProvider: brain?.freshGoogleIdToken);
+    _session = controller;
+    controller.loadDashboard();
+  }
+
+  @override
+  void dispose() {
+    _session?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = _session!;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        if (session.inCall) {
+          return CallScreen(session: session);
+        }
+        if (session.lastRecap != null) {
+          return RecapScreen(
+            recap: session.lastRecap!,
+            onDone: session.dismissRecap,
+          );
+        }
+        return HomeScreen(session: session);
+      },
     );
   }
 }

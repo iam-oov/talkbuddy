@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../session/session_controller.dart';
 
-/// Compact dropdown to choose which language model drives the tutor and the coach.
 class ModelPicker extends StatelessWidget {
   const ModelPicker({super.key, required this.session});
 
@@ -19,6 +18,7 @@ class ModelPicker extends StatelessWidget {
         for (final model in session.models) _ModelItem(model: model, selected: model.id == session.modelId, session: session),
       ],
       builder: (context, controller, _) => TextButton.icon(
+        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
         onPressed: session.models.isEmpty
             ? session.loadModels
             : () => controller.isOpen ? controller.close() : controller.open(),

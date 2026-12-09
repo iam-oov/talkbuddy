@@ -1,8 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:talkbuddy/audio/pcm_speaker.dart';
 import 'package:talkbuddy/audio/speaker.dart';
 import 'package:talkbuddy/models.dart';
+import 'package:talkbuddy/session/session_controller.dart';
 import 'package:talkbuddy/ui/correction_card.dart';
+import 'package:talkbuddy/ui/recap_screen.dart';
 
 void main() {
   test('SentenceBuffer releases each sentence as soon as it is complete', () {
@@ -40,7 +45,7 @@ void main() {
     expect(find.text('More natural'), findsNothing);
   });
 
-  testWidgets('a correction hides the full sentence until the eye is tapped', (tester) async {
+  testWidgets('a correction always shows the natural sentence inline without a toggle', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: Scaffold(
         body: CorrectionCardView(
@@ -54,14 +59,95 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('I went to the store yesterday.'), findsNothing);
+    expect(find.text('I went to the store yesterday.'), findsOneWidget);
     expect(find.textContaining('I went', findRichText: true), findsWidgets);
     expect(find.textContaining('thought', findRichText: true), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.byIcon(Icons.visibility_off), findsNothing);
+    expect(find.byType(IconButton), findsNothing);
+  });
 
-    await tester.tap(find.byIcon(Icons.visibility_off));
-    await tester.pump();
+  test('decodeAudioFrame splits 4-byte turnId and PCM payload', () {
+    final frame = Uint8List.fromList([0, 0, 0, 7, 10, 20, 30, 40]);
+    final decoded = decodeAudioFrame(frame);
+    expect(decoded, isNotNull);
+    expect(decoded!.$1, 7);
+    expect(decoded.$2, Uint8List.fromList([10, 20, 30, 40]));
+    expect(decodeAudioFrame(Uint8List.fromList([0, 0, 0, 7])), isNull);
+  });
 
-    expect(find.text('I went to the store yesterday.'), findsOneWidget);
-    expect(find.byIcon(Icons.visibility), findsOneWidget);
+  test('spokenTextForBytes keeps only sentences that started playing', () {
+    const marks = [(0, 'Sounds fun!'), (48000, 'What did you cook?')];
+    expect(spokenTextForBytes(marks, 0), '');
+    expect(spokenTextForBytes(marks, 24000), 'Sounds fun!');
+    expect(spokenTextForBytes(marks, 50000), 'Sounds fun! What did you cook?');
+  });
+
+  test('VoiceOption parses JSON and produces compact AppBar label', () {
+    final voice = VoiceOption.fromJson({
+      'id': 'deepgram-thalia',
+      'label': 'Thalia (Aura-2)',
+      'provider': 'Deepgram',
+      'available': true,
+    });
+    expect(voice.id, 'deepgram-thalia');
+    expect(voice.shortLabel, 'Thalia');
+    expect(voice.available, isTrue);
+  });
+
+  test('LivePhaseState parses adaptive B1 stretch fields from backend JSON', () {
+    final phase = LivePhaseState.fromJson({
+      'phase': 'drill',
+      'difficulty': 'stretched',
+      'unitId': 'unit-1',
+      'unitTitle': 'Right Now vs. Routines',
+      'cefrBand': 'A2',
+      'structures': [
+        {
+          'pattern': 'am / is / are + verb-ing',
+          'explanation': 'Use for actions happening now.',
+          'examples': ['I am practicing English.'],
+        },
+      ],
+      'drillIndex': 3,
+      'drillTotal': 3,
+      'drillPrompt': 'Contrast your routine with tonight.',
+      'stretchHint': 'Combine clauses with although or while.',
+      'stretchConnectors': ['while', 'even though'],
+    });
+    expect(phase.isStretched, isTrue);
+    expect(phase.drillIndex, 3);
+    expect(phase.stretchConnectors, ['while', 'even though']);
+  });
+
+  testWidgets('RecapScreen renders mastery status, B1 stretch badge, and next micro-task', (tester) async {
+    var closed = false;
+    await tester.pumpWidget(MaterialApp(
+      home: RecapScreen(
+        recap: const SessionRecap(
+          sessionId: 's1',
+          unitId: 'u1',
+          unitTitle: 'Right Now vs. Routines',
+          summary: 'Solid work contrasting habits and current projects.',
+          wins: ['Used am + -ing cleanly.'],
+          focusNext: ['Watch irregular past verbs.'],
+          unitStatus: 'mastered',
+          drillsCompleted: 3,
+          turnsCount: 6,
+          naturalTurns: 5,
+          reachedStretch: true,
+          nextTaskTitle: 'Tell a quick story',
+          nextTaskDescription: 'Use 3 past-tense verbs next session.',
+        ),
+        onDone: () => closed = true,
+      ),
+    ));
+
+    expect(find.text('Unit Mastered'), findsOneWidget);
+    expect(find.text('B1 Stretch Reached'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Tell a quick story'), 200);
+    expect(find.text('Tell a quick story'), findsOneWidget);
+    await tester.tap(find.text('Back to Home'));
+    expect(closed, isTrue);
   });
 }

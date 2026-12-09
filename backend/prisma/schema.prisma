@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Learner {
+  id            String          @id
+  level         String          @default("A2")
+  streakDays    Int             @default(0)
+  lastSessionAt DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  progress      UnitProgress[]
+  errorPatterns ErrorPattern[]
+  tasks         Task[]
+  sessions      StudySession[]
+}
+
+model CurriculumUnit {
+  id         String         @id @default(cuid())
+  slug       String         @unique
+  orderIndex Int            @unique
+  title      String
+  cefrBand   String
+  summary    String
+  structures Json
+  drillSeeds Json
+  b1Stretch  Json
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  progress   UnitProgress[]
+  tasks      Task[]
+  sessions   StudySession[]
+}
+
+model UnitProgress {
+  id         String         @id @default(cuid())
+  learnerId  String
+  unitId     String
+  status     String         @default("pending")
+  attempts   Int            @default(0)
+  masteredAt DateTime?
+  updatedAt  DateTime       @updatedAt
+  learner    Learner        @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  unit       CurriculumUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@unique([learnerId, unitId])
+}
+
+model ErrorPattern {
+  id            String   @id @default(cuid())
+  learnerId     String
+  category      String
+  label         String
+  unitSlug      String?
+  occurrences   Int      @default(1)
+  resolvedCount Int      @default(0)
+  example       String?
+  lastSeenAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  learner       Learner  @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+
+  @@unique([learnerId, category])
+}
+
+model Task {
+  id          String          @id @default(cuid())
+  learnerId   String
+  unitId      String?
+  title       String
+  description String
+  status      String          @default("open")
+  createdAt   DateTime        @default(now())
+  completedAt DateTime?
+  learner     Learner         @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  unit        CurriculumUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+}
+
+model StudySession {
+  id              String         @id @default(cuid())
+  learnerId       String
+  unitId          String
+  startedAt       DateTime       @default(now())
+  endedAt         DateTime?
+  turnsCount      Int            @default(0)
+  naturalTurns    Int            @default(0)
+  drillsCompleted Int            @default(0)
+  reachedStretch  Boolean        @default(false)
+  recapSummary    String?
+  wins            Json?
+  focusNext       Json?
+  transcript      Json?
+  learner         Learner        @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  unit            CurriculumUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+}
