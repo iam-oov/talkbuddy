@@ -371,7 +371,7 @@ class _RecentRequestsScreenState extends State<RecentRequestsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mis últimas solicitudes'),
+        title: const Text('Mis solicitudes'),
         actions: [
           IconButton(tooltip: 'Actualizar', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
         ],

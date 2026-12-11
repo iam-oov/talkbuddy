@@ -57,7 +57,16 @@ class CoreProgressCard extends StatelessWidget {
       );
 }
 
-String coreFormatDateTime(DateTime d) {
+const _coreMonths = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+String coreFormatDateTime(DateTime d, {DateTime? now}) {
   String two(int n) => n.toString().padLeft(2, '0');
-  return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  final today = now ?? DateTime.now();
+  final day = DateTime(d.year, d.month, d.day);
+  final daysAgo = DateTime(today.year, today.month, today.day).difference(day).inDays;
+  final time = '${two(d.hour)}:${two(d.minute)}';
+  if (daysAgo == 0) return 'Hoy $time';
+  if (daysAgo == 1) return 'Ayer $time';
+  final date = '${d.day} ${_coreMonths[d.month - 1]}';
+  return d.year == today.year ? '$date $time' : '$date ${d.year}';
 }
