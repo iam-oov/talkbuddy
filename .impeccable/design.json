@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-11T03:39:34.436257+00:00",
+  "title": "Design System: TalkBuddy",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Mint Teal",
+        "canonical": "#82d5c8",
+        "tonalRamp": [
+          "#002c27",
+          "#00443d",
+          "#005d54",
+          "#19776c",
+          "#4a9e93",
+          "#74c7bb",
+          "#90e4d6",
+          "#b4fff2"
+        ],
+        "light": "#006a60"
+      },
+      "primary-container": {
+        "role": "primary",
+        "displayName": "Deep Lagoon",
+        "canonical": "#005048",
+        "tonalRamp": [
+          "#002c27",
+          "#00443d",
+          "#005d54",
+          "#19776c",
+          "#4a9e93",
+          "#74c7bb",
+          "#90e4d6",
+          "#b4fff2"
+        ],
+        "light": "#9ef2e4"
+      },
+      "secondary-container": {
+        "role": "secondary",
+        "displayName": "Sage Slate",
+        "canonical": "#334b47",
+        "light": "#cce8e2"
+      },
+      "tertiary": {
+        "role": "tertiary",
+        "displayName": "Harbor Blue",
+        "canonical": "#adcae6",
+        "light": "#456179"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Night Lagoon",
+        "canonical": "#0e1513",
+        "tonalRamp": [
+          "#0e1513",
+          "#161d1c",
+          "#252b2a",
+          "#363d3b",
+          "#59605e",
+          "#8b9290",
+          "#c1c8c5",
+          "#ecf2ef"
+        ],
+        "light": "#f4fbf8"
+      },
+      "surface-container": {
+        "role": "neutral",
+        "displayName": "Stop Surface",
+        "canonical": "#1a2120",
+        "tonalRamp": [
+          "#0e1513",
+          "#161d1c",
+          "#252b2a",
+          "#363d3b",
+          "#59605e",
+          "#8b9290",
+          "#c1c8c5",
+          "#ecf2ef"
+        ],
+        "light": "#e9efed"
+      },
+      "on-surface": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "#dde4e1",
+        "light": "#161d1c"
+      },
+      "on-surface-variant": {
+        "role": "neutral",
+        "displayName": "Lichen",
+        "canonical": "#bec9c6",
+        "light": "#3f4947"
+      },
+      "outline": {
+        "role": "neutral",
+        "displayName": "Outline",
+        "canonical": "#899390",
+        "light": "#6f7977"
+      },
+      "outline-variant": {
+        "role": "neutral",
+        "displayName": "Rail",
+        "canonical": "#3f4947",
+        "light": "#bec9c6"
+      },
+      "stretch-violet": {
+        "role": "accent",
+        "displayName": "Stretch Violet",
+        "canonical": "#7c4dff",
+        "light": "#7c4dff"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Unit title on today's stop and on the recap. One per screen."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Sheet titles and recap stat values."
+      },
+      "title-small": {
+        "displayName": "Title Small",
+        "purpose": "Closed-stop unit titles, card headings, node numerals, road labels."
+      },
+      "body-large": {
+        "displayName": "Body Large",
+        "purpose": "Daily drill quote, recap summary, tip sentences."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "List items, request text, transcript."
+      },
+      "body-small": {
+        "displayName": "Body Small",
+        "purpose": "Notes under unit titles, mastered count, correction explanations."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tags, phase pill, picker labels."
+      },
+      "label-small": {
+        "displayName": "Label Small",
+        "purpose": "Stat captions, status pills, control captions."
+      },
+      "cta": {
+        "displayName": "CTA",
+        "purpose": "The Start pill label only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "orb-halo",
+        "value": "0 0 24px 3px rgba(130,213,200,0.35)",
+        "purpose": "Tutor orb core only; accent at 35% alpha, blur 24, spread 3. Light from the tutor, not elevation."
+      }
+    ],
+    "motion": [
+      {
+        "name": "breath",
+        "value": "2200ms linear repeat, sine-shaped scale",
+        "purpose": "Tutor orb and today's node glow rings (1.25→1.40x and 1.08→1.14x). Stopped under Remove animations."
+      },
+      {
+        "name": "stop-resize",
+        "value": "300ms Curves.easeOutCubic",
+        "purpose": "AnimatedSize when a unit opens or closes; also the reveal scroll. Zero under Remove animations; scroll jumps."
+      },
+      {
+        "name": "stop-fade-through",
+        "value": "220ms easeOut in / easeIn out",
+        "purpose": "AnimatedSwitcher between closed and open stop content. Zero under Remove animations."
+      }
+    ],
+    "theme": {
+      "seed": "#009688",
+      "source": "ThemeData(colorSchemeSeed: Colors.teal) for Brightness.light and Brightness.dark",
+      "scheme": "Material 3 tonal spot",
+      "default": "system brightness; dark is the reviewed device world"
+    }
+  },
+  "components": [
+    {
+      "name": "Start Pill",
+      "kind": "button",
+      "refersTo": "button-start",
+      "description": "Full-width stadium primary button that starts today's class.",
+      "html": "<button class=\"ds-start\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 8 5.5z\"/></svg>Start with Thalia</button>",
+      "css": ".ds-start { font-family: Roboto, system-ui, sans-serif; display:flex; align-items:center; justify-content:center; gap:8px; width:100%; height:52px; border:none; border-radius:999px; background:#82d5c8; color:#003731; font-size:16px; font-weight:700; cursor:pointer; transition: background 0.15s; } .ds-start:hover { background:#90ddd1; } .ds-start:active { background:#9ee4d8; } .ds-start:focus-visible { outline:2px solid #9ef2e4; outline-offset:2px; }"
+    },
+    {
+      "name": "Unit Path",
+      "kind": "custom",
+      "refersTo": "unit-node-today",
+      "description": "Rail with today's breathing glow node, a mastered node and an upcoming node.",
+      "html": "<div class=\"ds-path\"><div class=\"ds-row\"><div class=\"ds-col\"><div class=\"ds-glow\"><span class=\"ds-r1\"></span><span class=\"ds-r2\"></span><span class=\"ds-node ds-today\">3</span></div><span class=\"ds-rail\"></span></div><div class=\"ds-title\">Telling Past Stories</div></div><div class=\"ds-row\"><div class=\"ds-col\"><span class=\"ds-node ds-done\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg></span><span class=\"ds-rail\"></span></div><div class=\"ds-title\">Right Now vs. Routines<small>Mastered</small></div></div><div class=\"ds-row\"><div class=\"ds-col\"><span class=\"ds-node ds-next\">4</span></div><div class=\"ds-title ds-dim\">Asking Natural Questions</div></div></div>",
+      "css": ".ds-path { font-family: Roboto, system-ui, sans-serif; background:#0e1513; padding:16px; color:#dde4e1; } .ds-row { display:flex; gap:12px; min-height:64px; } .ds-col { width:44px; display:flex; flex-direction:column; align-items:center; } .ds-rail { flex:1; width:2px; margin:4px 0; background:#3f4947; } .ds-node { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; box-sizing:border-box; } .ds-today { background:#82d5c8; color:#003731; font-weight:800; position:relative; } .ds-done { background:#005048; border:2px solid #005048; color:#9ef2e4; } .ds-next { background:#252b2a; border:2px solid #3f4947; color:#899390; } .ds-glow { position:relative; width:44px; height:44px; display:flex; align-items:center; justify-content:center; } .ds-r1, .ds-r2 { position:absolute; width:40px; height:40px; border-radius:50%; } .ds-r1 { background:rgba(130,213,200,0.10); animation: ds-b1 2.2s ease-in-out infinite; } .ds-r2 { background:rgba(130,213,200,0.18); animation: ds-b2 2.2s ease-in-out infinite; } @keyframes ds-b1 { 0%,100% { transform:scale(1.25); } 50% { transform:scale(1.40); } } @keyframes ds-b2 { 0%,100% { transform:scale(1.08); } 50% { transform:scale(1.14); } } @media (prefers-reduced-motion: reduce) { .ds-r1, .ds-r2 { animation:none; } } .ds-title { padding-top:9px; font-size:14px; font-weight:600; display:flex; flex-direction:column; } .ds-title small { font-size:12px; font-weight:400; color:#bec9c6; margin-top:2px; } .ds-dim { font-weight:500; color:#bec9c6; }"
+    },
+    {
+      "name": "Today's Stop",
+      "kind": "card",
+      "refersTo": "today-stop",
+      "description": "The one open card on the path: title, recap line, tags, drill quote, Start.",
+      "html": "<div class=\"ds-stop\"><h3>Right Now vs. Routines</h3><p class=\"ds-last\">Last time: you practiced routines.</p><div class=\"ds-tags\"><span class=\"ds-tag\">am / is / are + verb-ing</span><span class=\"ds-tag ds-focus\">Three right-now sentences</span></div><p class=\"ds-quote\">“Contrast what you usually do in the evening with what you are doing tonight.”</p></div>",
+      "css": ".ds-stop { font-family: Roboto, system-ui, sans-serif; background:#1a2120; border:1px solid #3f4947; border-radius:20px; padding:16px 16px 16px; color:#dde4e1; } .ds-stop h3 { margin:0; font-size:24px; line-height:32px; font-weight:700; } .ds-last { margin:4px 0 0; font-size:14px; color:#bec9c6; } .ds-tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; } .ds-tag { padding:5px 10px; border-radius:8px; background:#334b47; color:#cce8e2; font-size:12px; font-weight:500; letter-spacing:0.5px; } .ds-focus { background:transparent; border:1px solid #82d5c8; color:#82d5c8; } .ds-quote { margin:16px 0 0; font-size:16px; line-height:24px; }"
+    },
+    {
+      "name": "Structure Tag",
+      "kind": "chip",
+      "refersTo": "tag-structure",
+      "description": "Grammar structure label inside today's stop.",
+      "html": "<span class=\"ds-tag-s\">Usually / every day + base verb</span>",
+      "css": ".ds-tag-s { font-family: Roboto, system-ui, sans-serif; display:inline-block; padding:5px 10px; border-radius:8px; background:#334b47; color:#cce8e2; font-size:12px; font-weight:500; letter-spacing:0.5px; }"
+    },
+    {
+      "name": "Focus Tag",
+      "kind": "chip",
+      "refersTo": "tag-focus",
+      "description": "Outlined primary tag with a flag for the active task or top weak pattern.",
+      "html": "<span class=\"ds-tag-f\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M5 3h2v18H5zM8 4h10l-2 4 2 4H8z\"/></svg>Three right-now sentences</span>",
+      "css": ".ds-tag-f { font-family: Roboto, system-ui, sans-serif; display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:8px; border:1px solid #82d5c8; color:#82d5c8; font-size:12px; font-weight:500; letter-spacing:0.5px; white-space:nowrap; }"
+    },
+    {
+      "name": "Phase and Stretch Pills",
+      "kind": "chip",
+      "refersTo": "phase-pill",
+      "description": "Call header status: phase on primary-container, B1 Stretch on violet.",
+      "html": "<span class=\"ds-phase\">Drill 2/3</span> <span class=\"ds-stretch\">B1 Stretch</span>",
+      "css": ".ds-phase, .ds-stretch { font-family: Roboto, system-ui, sans-serif; display:inline-block; border-radius:999px; font-weight:700; } .ds-phase { padding:5px 10px; background:#005048; color:#9ef2e4; font-size:12px; } .ds-stretch { padding:5px 9px; background:#7c4dff; color:#ffffff; font-size:11px; }"
+    },
+    {
+      "name": "Compact Pickers",
+      "kind": "button",
+      "refersTo": "picker-compact",
+      "description": "Voice and model text buttons under the Start pill.",
+      "html": "<div class=\"ds-pickers\"><button class=\"ds-pick\" aria-label=\"Voice\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><circle cx=\"9\" cy=\"9\" r=\"4\"/><path d=\"M2 20c0-3.3 3.1-6 7-6s7 2.7 7 6z\"/></svg>▾</button><button class=\"ds-pick\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M10 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2z\"/></svg><span>Claude Sonnet 5.5</span>▾</button></div>",
+      "css": ".ds-pickers { font-family: Roboto, system-ui, sans-serif; display:flex; justify-content:center; gap:4px; background:#1a2120; padding:4px; } .ds-pick { display:inline-flex; align-items:center; gap:6px; padding:8px 6px; border:none; background:transparent; border-radius:999px; color:#82d5c8; font-size:12px; cursor:pointer; } .ds-pick span { color:#dde4e1; font-weight:500; letter-spacing:0.5px; } .ds-pick:hover { background:rgba(130,213,200,0.08); } .ds-pick:focus-visible { outline:2px solid #82d5c8; }"
+    },
+    {
+      "name": "Cerebro Sheet Tile",
+      "kind": "nav",
+      "refersTo": "cerebro-tile",
+      "description": "Bottom-sheet menu row with a 44dp tonal icon square; highlighted variant for a new version.",
+      "html": "<div class=\"ds-sheet\"><button class=\"ds-tile ds-hl\"><span class=\"ds-ico\">↓</span><span class=\"ds-txt\"><b>Nueva versión disponible (v42)</b><small>Toca para descargar el APK actualizado</small></span><span class=\"ds-chev\">›</span></button><button class=\"ds-tile\"><span class=\"ds-ico\">✆</span><span class=\"ds-txt\"><b>Hablar con Cerebro</b><small>Cuéntale por voz qué quieres cambiar</small></span><span class=\"ds-chev\">›</span></button></div>",
+      "css": ".ds-sheet { font-family: Roboto, system-ui, sans-serif; background:#1a2120; padding:8px; } .ds-tile { display:flex; align-items:center; gap:16px; width:100%; padding:12px 16px; border:none; border-radius:16px; background:transparent; color:#dde4e1; text-align:left; cursor:pointer; } .ds-tile:hover { background:rgba(221,228,225,0.08); } .ds-tile:focus-visible { outline:2px solid #82d5c8; } .ds-hl { background:rgba(0,80,72,0.45); } .ds-ico { width:44px; height:44px; border-radius:14px; display:flex; align-items:center; justify-content:center; background:#334b47; color:#cce8e2; font-size:20px; flex:none; } .ds-hl .ds-ico { background:#82d5c8; color:#003731; } .ds-txt { flex:1; display:flex; flex-direction:column; } .ds-txt b { font-size:16px; font-weight:600; } .ds-txt small { font-size:14px; color:#bec9c6; } .ds-chev { color:#bec9c6; font-size:22px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Lit Stop on the Road",
+    "overview": "**Creative North Star: \"The Lit Stop on the Road\"**\n\nTalkBuddy is stock Material 3, seeded from a single teal (`Colors.teal`, #009688) for both themes, worn dark by default on the phone. Nothing is hand-picked: every role comes from the seed at runtime, so the app reads as a calm, low-chroma green-black room where one mint-teal voice speaks. The identity lives in two shapes, not in a custom palette: round nodes on a thin rail (the road from A2 to B1) and the breathing two-ring glow that the tutor orb and today's unit share.\n\nDensity is phone-native and quiet. On the path, one open stop carries the day's content and the other units dim to outline tones. Depth is tonal, never shadowed, apart from the tutor orb's own halo. Motion is slow and organic (a 2.2s breath) for presence and quick and plain (300ms size, 220ms fade) for structure, and all of it stops when the system asks for no animations.\n\nThe tutor screens speak English; the Cerebro core screens speak Spanish. Both share the same seed, shapes and tonal surfaces.",
+    "keyCharacteristics": [
+      "One teal seed, M3 tonal-spot roles, light and dark derived, never hand-tuned.",
+      "Dark-first: surface #0e1513 with stepped surface containers for depth.",
+      "Circles carry progress and presence: 40dp unit nodes, the 90dp tutor orb, pill buttons.",
+      "On the unit path, one open stop; the rest stays dim.",
+      "Breathing glow (2.2s) marks \"now\"; it is still under Remove animations."
+    ],
+    "rules": [
+      {
+        "name": "The One Seed Rule",
+        "body": "Every color except Stretch Violet is a `ColorScheme` role read through `Theme.of(context).colorScheme`. A new hex literal in a widget is a defect.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mint Means Now Rule",
+        "body": "Primary marks the current or next action (today's node, Start, the live streak, the focus). Completed and upcoming states step down to primary-container and outline tones.",
+        "section": "colors"
+      },
+      {
+        "name": "The Violet Is Earned Rule",
+        "body": "Stretch Violet appears only when the tutor has raised the learner to B1 stretch. It never decorates.",
+        "section": "colors"
+      },
+      {
+        "name": "The Weight Not Size Rule",
+        "body": "Hierarchy comes from M3 roles plus weight overrides (600 to 800). Do not introduce custom font sizes outside the M3 scale, except the 16/700 Start label.",
+        "section": "typography"
+      },
+      {
+        "name": "The Glow Is Presence Rule",
+        "body": "Translucent primary rings (10% and 18% alpha) mark the living thing: the tutor orb and today's node. They are not used as hover or elevation effects.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** read every color from `Theme.of(context).colorScheme`; the teal seed (#009688) is the only source.",
+      "**Do** use the 2.2s breathing two-ring glow for \"now\" (the orb, today's node) and nothing else.",
+      "**Do** gate every animation on `MediaQuery.disableAnimationsOf(context)`: breathing stops, size and fade go to zero, scrolls jump.",
+      "**Do** keep tappable rows at 48dp minimum and expose composite rows as one semantics label.",
+      "**Do** use stadium pills for the primary call-to-action and full-radius pills for status."
+    ],
+    "donts": [
+      "**Don't** add `BoxShadow` elevation to cards; depth is the surface-container ladder.",
+      "**Don't** use Stretch Violet (#7c4dff) for anything other than the B1 stretch state.",
+      "**Don't** introduce a custom font family or sizes outside the M3 scale.",
+      "**Don't** hard-code hex or `Colors.*` values for new surfaces or text."
+    ]
+  }
+}

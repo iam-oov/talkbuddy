@@ -26,7 +26,9 @@ class ModelPicker extends StatelessWidget {
         label: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: theme.textTheme.labelMedium),
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium),
+            ),
             const Icon(Icons.expand_more, size: 16),
           ],
         ),
