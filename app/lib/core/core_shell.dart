@@ -5,6 +5,7 @@ import 'auth/identity_provider.dart';
 import 'core_scope.dart';
 import 'mailbox/brain_call_screen.dart';
 import 'mailbox/cerebro_client.dart';
+import 'mailbox/mailbox_screen.dart';
 import 'push/brain_push_bridge.dart';
 import 'sign_in_screen.dart';
 import 'widgets.dart';
@@ -91,6 +92,41 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
         .whenComplete(() => _inBrainCall = false);
   }
 
+  void _openRecentRequests() {
+    _navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => const RecentRequestsScreen()));
+  }
+
+  Future<void> _openMenu() async {
+    final navContext = _navigator.currentContext;
+    if (navContext == null || _inBrainCall) return;
+    final choice = await showModalBottomSheet<String>(
+      context: navContext,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const Key('core-menu-status'),
+              leading: const Icon(Icons.list_alt_rounded),
+              title: const Text('Ver estado de mis últimas 5 solicitudes'),
+              onTap: () => Navigator.of(sheetContext).pop('status'),
+            ),
+            ListTile(
+              key: const Key('core-menu-call'),
+              leading: const Icon(Icons.call_rounded),
+              title: const Text('Iniciar llamada'),
+              onTap: () => Navigator.of(sheetContext).pop('call'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choice == 'status') _openRecentRequests();
+    if (choice == 'call') _openCall();
+  }
+
   void _openIncomingCall(IncomingBrainCall call) {
     if (_session.status != SessionStatus.signedIn) return;
     _openCall(incomingCallId: call.callId, initialReason: call.reason);
@@ -108,7 +144,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
         darkTheme: widget.darkTheme,
         home: widget.requireAuth ? _AuthGate(title: widget.title, child: widget.home) : widget.home,
         builder: (context, child) => _CoreFrame(
-          onOpenCall: () => _openCall(),
+          onOpenCall: _openMenu,
           showWhenSignedInOnly: widget.requireAuth,
           child: child!,
         ),

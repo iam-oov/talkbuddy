@@ -248,9 +248,17 @@ void main() {
     expect(find.text('Tutor Home'), findsOneWidget);
     expect(find.byKey(const Key('core-suggestions')), findsOneWidget);
 
-    // Primary action opens voice-first BrainCallScreen
+    // Floating button shows a menu with status and call options
     await tester.tap(find.byKey(const Key('core-suggestions')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('core-menu-status')), findsOneWidget);
+    expect(find.byKey(const Key('core-menu-call')), findsOneWidget);
+
+    // Call option opens voice-first BrainCallScreen
+    await tester.tap(find.byKey(const Key('core-menu-call')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.text('Cerebro Call'), findsOneWidget);

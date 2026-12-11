@@ -238,7 +238,7 @@ class _MailboxScreenState extends State<MailboxScreen> {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: _statusColor(req.status, scheme),
+                                  color: _requestStatusColor(req.status, scheme),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
@@ -269,13 +269,128 @@ class _MailboxScreenState extends State<MailboxScreen> {
       ),
     );
   }
+}
 
-  Color _statusColor(String status, ColorScheme scheme) {
-    return switch (status) {
-      'built' => scheme.primaryContainer,
-      'rejected' || 'failed' || 'discarded' => scheme.errorContainer,
-      'approved' || 'running' => scheme.tertiaryContainer,
-      _ => scheme.surfaceContainerHighest,
-    };
+Color _requestStatusColor(String status, ColorScheme scheme) {
+  return switch (status) {
+    'built' => scheme.primaryContainer,
+    'rejected' || 'failed' || 'discarded' => scheme.errorContainer,
+    'approved' || 'running' => scheme.tertiaryContainer,
+    _ => scheme.surfaceContainerHighest,
+  };
+}
+
+List<CerebroRequest> latestRequests(List<CerebroRequest> requests, {int count = 5}) {
+  final sorted = [...requests]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return sorted.take(count).toList();
+}
+
+class RecentRequestsScreen extends StatefulWidget {
+  const RecentRequestsScreen({super.key});
+
+  @override
+  State<RecentRequestsScreen> createState() => _RecentRequestsScreenState();
+}
+
+class _RecentRequestsScreenState extends State<RecentRequestsScreen> {
+  bool _loading = true;
+  String? _error;
+  List<CerebroRequest> _requests = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final session = CoreScope.of(context);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final requests = await session.withToken(session.client.requests);
+      if (!mounted) return;
+      setState(() => _requests = latestRequests(requests));
+    } on CerebroException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mis últimas solicitudes'),
+        actions: [
+          IconButton(tooltip: 'Actualizar', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: [
+            if (_error != null) CoreErrorBanner(message: _error!, onClose: () => setState(() => _error = null)),
+            if (_loading)
+              const CoreProgressCard(text: 'Cargando solicitudes…')
+            else if (_requests.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  'Todavía no tienes solicitudes.',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              )
+            else
+              for (final req in _requests)
+                Card(
+                  key: Key('recent-request-${req.id}'),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: _requestStatusColor(req.status, scheme),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                req.statusLabel,
+                                style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              coreFormatDateTime(req.createdAt),
+                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(req.text, style: theme.textTheme.bodyMedium),
+                        if (req.reason != null && req.reason!.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(req.reason!, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
   }
 }

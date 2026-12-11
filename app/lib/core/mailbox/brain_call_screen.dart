@@ -26,6 +26,8 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
   BrainCallController? _controller;
   bool _ownsController = false;
   final ScrollController _scroll = ScrollController();
+  int _seenCount = 0;
+  String _seenLastText = '';
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
@@ -46,6 +48,7 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
       );
       _ownsController = true;
     }
+    _controller!.addListener(_onControllerChanged);
     if (widget.autoStart) {
       _controller!.start();
     }
@@ -53,12 +56,35 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
 
   @override
   void dispose() {
+    _controller?.removeListener(_onControllerChanged);
     _pulse.dispose();
     _scroll.dispose();
     if (_ownsController) {
       _controller?.dispose();
     }
     super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final transcript = _controller!.transcript;
+    final count = transcript.length;
+    final lastText = transcript.isEmpty ? '' : transcript.last.text;
+    if (count == _seenCount && lastText == _seenLastText) return;
+    _seenCount = count;
+    _seenLastText = lastText;
+    if (count == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToEnd());
+  }
+
+  void _scrollToEnd() {
+    if (!mounted || !_scroll.hasClients) return;
+    final target = _scroll.position.maxScrollExtent;
+    if ((_scroll.offset - target).abs() < 1) return;
+    _scroll.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut).then((_) {
+      if (mounted && _scroll.hasClients && _scroll.offset < _scroll.position.maxScrollExtent - 1) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _openTextMailbox() async {

@@ -4,12 +4,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:talkbuddy/audio/pcm_speaker.dart';
 import 'package:talkbuddy/audio/speaker.dart';
+import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
+import 'package:talkbuddy/core/mailbox/mailbox_screen.dart';
 import 'package:talkbuddy/models.dart';
 import 'package:talkbuddy/session/session_controller.dart';
 import 'package:talkbuddy/ui/correction_card.dart';
 import 'package:talkbuddy/ui/recap_screen.dart';
 
 void main() {
+  test('latestRequests keeps only the 5 newest requests, newest first', () {
+    final requests = [
+      for (var i = 1; i <= 7; i++)
+        CerebroRequest(
+          id: i,
+          text: 'Request $i',
+          status: 'built',
+          statusLabel: 'Built',
+          createdAt: DateTime(2026, 1, i),
+        ),
+    ]..shuffle();
+    final latest = latestRequests(requests);
+    expect(latest.map((r) => r.id), [7, 6, 5, 4, 3]);
+    expect(latestRequests(requests.take(2).toList()).length, 2);
+  });
+
   test('SentenceBuffer releases each sentence as soon as it is complete', () {
     final buffer = SentenceBuffer();
     expect(buffer.add('That sounds fun! What did'), ['That sounds fun!']);
