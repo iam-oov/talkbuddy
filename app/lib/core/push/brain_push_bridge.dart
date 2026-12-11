@@ -95,6 +95,10 @@ class BrainPushBridge {
     await _notifyDecline(callId);
   }
 
+  Future<int?> getInstalledVersionCode() async {
+    return _invokeSafe<int>('getAppVersionCode');
+  }
+
   Future<void> _handleNativeCall(MethodCall call) async {
     if (call.method == 'onIncomingCall') {
       final incoming = IncomingBrainCall.fromMap(call.arguments);
