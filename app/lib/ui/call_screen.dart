@@ -58,6 +58,7 @@ class CallScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _LiveCaptionArea(session: session),
+                            _HintLifeline(session: session, phase: phase),
                             const SizedBox(height: 12),
                             _FocusCard(session: session, phase: phase),
                           ],
@@ -218,6 +219,122 @@ class _LiveCaptionArea extends StatelessWidget {
         tutorLine,
         textAlign: TextAlign.center,
         style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+      ),
+    );
+  }
+}
+
+class _HintLifeline extends StatelessWidget {
+  const _HintLifeline({required this.session, required this.phase});
+
+  final SessionController session;
+  final LivePhaseState? phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final hints = session.currentHints;
+    final eligiblePhase = phase?.phase == 'drill' || phase?.phase == 'conversation';
+    final visible =
+        eligiblePhase &&
+        session.state == SessionState.listening &&
+        session.partial.trim().isEmpty &&
+        !session.endingCall &&
+        hints != null &&
+        hints.hints.isNotEmpty;
+
+    if (!visible) {
+      return const SizedBox.shrink();
+    }
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: AnimatedSwitcher(
+        duration: duration,
+        child: session.hintRevealed
+            ? Container(
+                key: const Key('hint-lifeline-card'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.lightbulb_outline_rounded, size: 16, color: scheme.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            hints.isStretched ? 'B1 starter' : 'Try saying',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: scheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    for (final item in hints.hints) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.isFull ? 'Example' : 'Starter',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              item.text,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: scheme.onSurface,
+                                fontWeight: item.isFull ? FontWeight.w500 : FontWeight.w400,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              )
+            : Align(
+                key: const Key('hint-lifeline-trigger'),
+                alignment: Alignment.center,
+                child: FilledButton.tonalIcon(
+                  key: const Key('need-hint-button'),
+                  onPressed: session.revealHint,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    elevation: 0,
+                    backgroundColor: scheme.surfaceContainerHigh,
+                    foregroundColor: scheme.onSurface,
+                    side: BorderSide(color: scheme.outlineVariant),
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: Icon(Icons.lightbulb_outline_rounded, size: 18, color: scheme.primary),
+                  label: const Text('Need a hint?'),
+                ),
+              ),
       ),
     );
   }

@@ -5,6 +5,7 @@ import {
   type TaskRecord,
   type TutorRepository,
 } from "./db/repository";
+import type { HintGenerator } from "./hints";
 import type { ChatMessage } from "./llm/language-model";
 import { INTERRUPTED_MARK, REFUSAL_LINE, type TutorPromptContext } from "./prompts";
 import type {
@@ -117,6 +118,9 @@ export class Session {
   private cards: Card[] = [];
   private sessionPatternCounts = new Map<string, number>();
   private pendingMicroDrill: { issue: string; fix: string; why: string } | null = null;
+  private hintedAssistantTurns = new Set<number>();
+  private pendingHintForNextLearnerTurn = false;
+  private assistedLearnerTurns = new Set<number>();
   private endingPromise: Promise<SessionRecap | null> | null = null;
 
   constructor(
@@ -126,13 +130,14 @@ export class Session {
       tutor: Tutor;
       coach: Coach;
       summarizer?: SessionSummarizer;
+      hints?: HintGenerator;
       repo?: TutorRepository;
       learnerId?: string;
       tts?: SpeechSynthesizer | null;
     },
   ) {}
 
-  useAgents(agents: { tutor: Tutor; coach: Coach; summarizer?: SessionSummarizer }): void {
+  useAgents(agents: { tutor: Tutor; coach: Coach; summarizer?: SessionSummarizer; hints?: HintGenerator }): void {
     this.deps = { ...this.deps, ...agents };
   }
 
@@ -187,6 +192,9 @@ export class Session {
       case "skip_to_chat":
         this.skipToConversation();
         break;
+      case "hint_used":
+        this.recordHintUsed(msg.turnId);
+        break;
       case "end_session":
         void this.finishSession();
         break;
@@ -240,6 +248,9 @@ export class Session {
     this.stretchFriction = 0;
     this.reachedStretch = false;
     this.pendingMicroDrill = null;
+    this.hintedAssistantTurns.clear();
+    this.pendingHintForNextLearnerTurn = false;
+    this.assistedLearnerTurns.clear();
 
     this.emitPhaseUpdate();
 
@@ -261,6 +272,7 @@ export class Session {
     this.phase = "conversation";
     this.drillAttempts = 0;
     this.pendingMicroDrill = null;
+    this.pendingHintForNextLearnerTurn = false;
     this.emitPhaseUpdate();
   }
 
@@ -293,6 +305,7 @@ export class Session {
       turnsCount: this.learnerTurns,
       reachedStretch: this.reachedStretch,
       priorWeakPatterns: this.priorWeakPatterns,
+      hintsUsed: this.assistedLearnerTurns.size,
     };
 
     let output = fallbackSummary(summarizeInput);
@@ -449,6 +462,11 @@ export class Session {
     const previousBotLine = this.history.findLast((entry) => entry.role === "assistant")?.content ?? null;
     const turnId = ++this.turnId;
 
+    if (this.pendingHintForNextLearnerTurn) {
+      this.assistedLearnerTurns.add(turnId);
+      this.pendingHintForNextLearnerTurn = false;
+    }
+
     this.learnerTurns += 1;
     this.history.push({ role: "user", content: utterance });
     this.deps.send({ type: "user_turn", turnId, text: utterance });
@@ -530,7 +548,8 @@ export class Session {
       this.history.push(bot.entry);
       this.deps.send({ type: "reply_done", turnId });
 
-      this.applyPhaseTransition(phaseAtStart, stripper.result, hadPendingMicroDrill);
+      this.applyPhaseTransition(phaseAtStart, stripper.result, hadPendingMicroDrill, turnId);
+      void this.generateTurnHints(turnId, phaseAtStart, bot.text, bot.abort.signal);
 
       if (sentences) {
         const tail = sentences.flush();
@@ -556,10 +575,53 @@ export class Session {
     }
   }
 
+  private recordHintUsed(turnId: number): void {
+    if (this.closed || turnId !== this.turnId || this.hintedAssistantTurns.has(turnId)) return;
+    this.hintedAssistantTurns.add(turnId);
+    this.pendingHintForNextLearnerTurn = true;
+  }
+
+  private async generateTurnHints(
+    turnId: number,
+    phaseAtStart: SessionPhase,
+    tutorLine: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (!this.deps.hints || !this.unit || this.closed || signal.aborted || !tutorLine.trim()) return;
+    const isOpeningLesson = phaseAtStart === "lesson" && this.phase === "lesson";
+    const targetPhase: SessionPhase = isOpeningLesson ? "drill" : this.phase;
+    if (targetPhase !== "drill" && targetPhase !== "conversation") return;
+
+    const difficulty = this.difficulty;
+    const drillPrompt =
+      targetPhase === "drill"
+        ? isOpeningLesson
+          ? this.unit.drillSeeds[0]
+          : this.unit.drillSeeds[this.drillIndex - 1]
+        : undefined;
+
+    try {
+      const hints = await this.deps.hints.hints({
+        tutorLine,
+        phase: targetPhase,
+        difficulty,
+        unit: this.unit,
+        drillPrompt,
+        signal,
+      });
+      if (signal.aborted || this.closed || this.turnId !== turnId || hints.length === 0) return;
+      this.deps.send({ type: "turn_hints", turnId, difficulty, hints });
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(`[hints] turn ${turnId}: ${describe(error)}`);
+    }
+  }
+
   private applyPhaseTransition(
     phaseAtStart: SessionPhase,
     verdict: "pass" | "retry" | null,
     hadPendingMicroDrill: boolean,
+    turnId: number,
   ): void {
     if (!this.unit) return;
 
@@ -580,7 +642,8 @@ export class Session {
       }
 
       this.drillsCompleted += 1;
-      if (this.drillAttempts === 0) {
+      const assisted = this.assistedLearnerTurns.has(turnId);
+      if (this.drillAttempts === 0 && !assisted) {
         this.cleanFirstTryDrills += 1;
         if (this.cleanFirstTryDrills >= 2 && this.difficulty === "base") {
           this.difficulty = "stretched";
@@ -628,18 +691,18 @@ export class Session {
       if (this.closed) return;
       this.cards.push(card);
       this.deps.send({ type: "card", turnId, card });
-      this.applyCoachSignals(card, input.utterance);
+      this.applyCoachSignals(card, input.utterance, turnId);
     } catch (error) {
       console.error(`[coach] turn ${turnId}: ${describe(error)}`);
     }
   }
 
-  private applyCoachSignals(card: Card, utterance: string): void {
+  private applyCoachSignals(card: Card, utterance: string, turnId: number): void {
     if (!this.unit) return;
 
     if (card.was_fine) {
       this.naturalTurns += 1;
-      if (this.phase === "conversation") {
+      if (this.phase === "conversation" && !this.assistedLearnerTurns.has(turnId)) {
         this.consecutiveNaturalTurns += 1;
         this.stretchFriction = 0;
         if (this.consecutiveNaturalTurns >= 2 && this.difficulty === "base") {

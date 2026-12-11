@@ -5,6 +5,7 @@ import { WebSocketServer } from "ws";
 import { createGoogleTokenVerifier, parseAllowedEmails, resolveAuth, type AuthConfig } from "./auth";
 import { createCoach } from "./coach";
 import { createRepository } from "./db";
+import { createHintGenerator } from "./hints";
 import { createModel, DEFAULT_MODEL_ID, listModels } from "./llm/catalog";
 import type { LanguageModel } from "./llm/language-model";
 import { encodeAudioFrame, parseClientMessage, type ServerMessage } from "./protocol";
@@ -33,6 +34,7 @@ const agentsFor = (model: LanguageModel) => ({
   tutor: createTutor(model),
   coach: createCoach(model),
   summarizer: createSummarizer(model),
+  hints: createHintGenerator(model),
 });
 
 const initialVoiceId = () => defaultVoiceId();

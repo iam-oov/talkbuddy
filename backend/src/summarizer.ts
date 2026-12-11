@@ -35,6 +35,7 @@ export interface SummarizeInput {
   turnsCount: number;
   reachedStretch: boolean;
   priorWeakPatterns: ErrorPatternRecord[];
+  hintsUsed?: number;
 }
 
 export interface SessionSummarizer {
@@ -57,17 +58,19 @@ export function createSummarizer(model: LanguageModel): SessionSummarizer {
       const user = [
         `Unit: ${input.unit.title} (slug: ${input.unit.slug}, band: ${input.unit.cefrBand})`,
         `Target structures: ${input.unit.structures.map((s) => s.pattern).join("; ")}`,
-        `Stats: turns=${input.turnsCount}, naturalTurns=${input.naturalTurns}, drillsCompleted=${input.drillsCompleted}/3, reachedB1Stretch=${input.reachedStretch}`,
+        `Stats: turns=${input.turnsCount}, naturalTurns=${input.naturalTurns}, drillsCompleted=${input.drillsCompleted}/3, reachedB1Stretch=${input.reachedStretch}, hintsUsed=${input.hintsUsed ?? 0}`,
         `Prior weak patterns: ${weakText}`,
         `Coach evaluations:\n${cardsText || "none"}`,
         `Transcript:\n${transcriptText}`,
       ].join("\n\n");
 
-      return model.json({
+      const result = await model.json({
         system: SUMMARIZER_SYSTEM,
         user,
         schema: SessionSummaryOutputSchema,
       });
+      const heavyHintUse = (input.hintsUsed ?? 0) > input.turnsCount / 2;
+      return heavyHintUse ? { ...result, mastered_unit: false } : result;
     },
   };
 }
@@ -87,7 +90,12 @@ export function fallbackSummary(input: SummarizeInput): SessionSummaryOutput {
       });
     }
   }
-  const mastered = input.drillsCompleted >= 3 && majorCards.length <= 1 && input.naturalTurns >= Math.ceil(input.turnsCount * 0.5);
+  const heavyHintUse = (input.hintsUsed ?? 0) > input.turnsCount / 2;
+  const mastered =
+    !heavyHintUse &&
+    input.drillsCompleted >= 3 &&
+    majorCards.length <= 1 &&
+    input.naturalTurns >= Math.ceil(input.turnsCount * 0.5);
   return {
     summary: `You completed ${input.turnsCount} speaking turns on "${input.unit.title}"${input.reachedStretch ? " and scaled up to B1 stretch level" : ""}.`,
     wins: [
