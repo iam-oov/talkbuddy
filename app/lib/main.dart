@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/cerebro_button.dart';
 import 'core/core_scope.dart';
 import 'core/core_shell.dart';
 import 'session/session_controller.dart';
@@ -56,12 +57,14 @@ class _TalkBuddyRootState extends State<TalkBuddyRoot> {
       listenable: session,
       builder: (context, _) {
         if (session.inCall) {
-          return CallScreen(session: session);
+          return CerebroHidden(child: CallScreen(session: session));
         }
         if (session.lastRecap != null) {
-          return RecapScreen(
-            recap: session.lastRecap!,
-            onDone: session.dismissRecap,
+          return CerebroHidden(
+            child: RecapScreen(
+              recap: session.lastRecap!,
+              onDone: session.dismissRecap,
+            ),
           );
         }
         return HomeScreen(session: session);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'auth/brain_session.dart';
+import 'cerebro_button.dart';
 import 'auth/identity_provider.dart';
 import 'core_scope.dart';
 import 'mailbox/brain_call_screen.dart';
@@ -54,6 +55,8 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
   int? _installedVersionCode;
   CerebroBuild? _availableUpdate;
   bool _checkingUpdate = false;
+  late final CerebroController _cerebro = CerebroController(onOpen: _openMenu);
+  late final CerebroRouteObserver _routeObserver = CerebroRouteObserver(_cerebro);
 
   @override
   void initState() {
@@ -75,6 +78,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _session.removeListener(_onSessionChange);
     _push.detach();
+    _cerebro.dispose();
     super.dispose();
   }
 
@@ -93,6 +97,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
       _checkForAppUpdate();
     } else if (_availableUpdate != null && mounted) {
       setState(() => _availableUpdate = null);
+      _cerebro.updateVersion = null;
     }
   }
 
@@ -109,6 +114,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
       if (!mounted) return;
       if (next?.versionCode != _availableUpdate?.versionCode) {
         setState(() => _availableUpdate = next);
+        _cerebro.updateVersion = next?.versionCode;
       }
     } catch (_) {
     } finally {
@@ -178,38 +184,11 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
     final choice = await showModalBottomSheet<String>(
       context: navContext,
       showDragHandle: true,
-      builder: (sheetContext) {
-        final scheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (update != null)
-                ListTile(
-                  key: const Key('core-menu-update'),
-                  leading: Icon(Icons.system_update_alt_rounded, color: scheme.primary),
-                  title: Text('Nueva versión disponible (v${update.versionCode})'),
-                  subtitle: const Text('Toca para descargar el APK actualizado'),
-                  trailing: const Icon(Icons.download_rounded),
-                  onTap: () => Navigator.of(sheetContext).pop('update'),
-                ),
-              ListTile(
-                key: const Key('core-menu-status'),
-                leading: const Icon(Icons.list_alt_rounded),
-                title: const Text('Ver estado de mis últimas 5 solicitudes'),
-                onTap: () => Navigator.of(sheetContext).pop('status'),
-              ),
-              ListTile(
-                key: const Key('core-menu-call'),
-                leading: const Icon(Icons.call_rounded),
-                title: const Text('Iniciar llamada'),
-                onTap: () => Navigator.of(sheetContext).pop('call'),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
+      isScrollControlled: true,
+      builder: (sheetContext) => _CerebroMenu(
+        update: update,
+        onPick: (choice) => Navigator.of(sheetContext).pop(choice),
+      ),
     );
     if (choice == 'update') await _downloadLatestUpdate();
     if (choice == 'status') _openRecentRequests();
@@ -243,18 +222,21 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return CoreScope(
       session: _session,
-      child: MaterialApp(
+      child: CerebroScope(
+        controller: _cerebro,
+        child: MaterialApp(
         navigatorKey: _navigator,
+        navigatorObservers: [_routeObserver],
         title: widget.title,
         debugShowCheckedModeBanner: false,
         theme: widget.theme,
         darkTheme: widget.darkTheme,
         home: widget.requireAuth ? _AuthGate(title: widget.title, child: widget.home) : widget.home,
         builder: (context, child) => _CoreFrame(
-          onOpenCall: _openMenu,
+          controller: _cerebro,
           showWhenSignedInOnly: widget.requireAuth,
-          availableUpdateVersion: _availableUpdate?.versionCode,
           child: child!,
+        ),
         ),
       ),
     );
@@ -282,46 +264,152 @@ class _AuthGate extends StatelessWidget {
 
 class _CoreFrame extends StatelessWidget {
   const _CoreFrame({
-    required this.onOpenCall,
+    required this.controller,
     required this.showWhenSignedInOnly,
-    required this.availableUpdateVersion,
     required this.child,
   });
 
-  final VoidCallback onOpenCall;
+  final CerebroController controller;
   final bool showWhenSignedInOnly;
-  final int? availableUpdateVersion;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final signedIn = CoreScope.of(context).status == SessionStatus.signedIn;
-    final showButton = !showWhenSignedInOnly || signedIn;
+    final allowed = !showWhenSignedInOnly || signedIn;
     final inset = MediaQuery.paddingOf(context);
     return Stack(
       children: [
         child,
-        if (showButton)
-          Positioned(
-            left: 16 + inset.left,
-            bottom: 84 + inset.bottom,
-            child: Semantics(
-              label: availableUpdateVersion != null ? 'Call Cerebro (new version v$availableUpdateVersion)' : 'Call Cerebro',
-              button: true,
-              child: Badge(
-                key: const Key('core-update-badge'),
-                isLabelVisible: availableUpdateVersion != null,
-                label: Text(availableUpdateVersion != null ? 'v$availableUpdateVersion' : ''),
-                child: FloatingActionButton.small(
-                  key: const Key('core-suggestions'),
-                  heroTag: null,
-                  onPressed: onOpenCall,
-                  child: const Icon(Icons.call_rounded),
+        ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            if (!allowed || !controller.showFloating) return const SizedBox.shrink();
+            final update = controller.updateVersion;
+            return Positioned(
+              left: 16 + inset.left,
+              bottom: 84 + inset.bottom,
+              child: Semantics(
+                label: update != null ? 'Cerebro (new version v$update)' : 'Cerebro',
+                button: true,
+                child: Badge(
+                  key: const Key('core-update-badge'),
+                  isLabelVisible: update != null,
+                  label: Text(update != null ? 'v$update' : ''),
+                  child: FloatingActionButton.small(
+                    key: const Key('core-suggestions'),
+                    heroTag: null,
+                    onPressed: controller.onOpen,
+                    child: const Icon(Icons.tips_and_updates_rounded),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
+        ),
       ],
+    );
+  }
+}
+
+class _CerebroMenu extends StatelessWidget {
+  const _CerebroMenu({required this.update, required this.onPick});
+
+  final CerebroBuild? update;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final pending = update;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Cerebro', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Pide cambios para tu versión de la app.',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            if (pending != null)
+              _MenuTile(
+                key: const Key('core-menu-update'),
+                icon: Icons.system_update_alt_rounded,
+                title: 'Nueva versión disponible (v${pending.versionCode})',
+                subtitle: 'Toca para descargar el APK actualizado',
+                highlighted: true,
+                onTap: () => onPick('update'),
+              ),
+            _MenuTile(
+              key: const Key('core-menu-call'),
+              icon: Icons.call_rounded,
+              title: 'Hablar con Cerebro',
+              subtitle: 'Cuéntale por voz qué quieres cambiar',
+              onTap: () => onPick('call'),
+            ),
+            _MenuTile(
+              key: const Key('core-menu-status'),
+              icon: Icons.list_alt_rounded,
+              title: 'Mis solicitudes',
+              subtitle: 'Estado de las últimas 5',
+              onTap: () => onPick('status'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuTile extends StatelessWidget {
+  const _MenuTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.highlighted = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      onTap: onTap,
+      minVerticalPadding: 12,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      tileColor: highlighted ? scheme.primaryContainer.withValues(alpha: 0.45) : null,
+      leading: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: highlighted ? scheme.primary : scheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Icon(icon, color: highlighted ? scheme.onPrimary : scheme.onSecondaryContainer),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle),
+      trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
     );
   }
 }

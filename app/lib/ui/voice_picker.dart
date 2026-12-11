@@ -4,9 +4,10 @@ import '../models.dart';
 import '../session/session_controller.dart';
 
 class VoicePicker extends StatelessWidget {
-  const VoicePicker({super.key, required this.session});
+  const VoicePicker({super.key, required this.session, this.compact = false});
 
   final SessionController session;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -18,20 +19,37 @@ class VoicePicker extends StatelessWidget {
         for (final voice in session.voices)
           _VoiceItem(voice: voice, selected: voice.id == session.voiceId, session: session),
       ],
-      builder: (context, controller, _) => TextButton.icon(
-        style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
-        onPressed: session.voices.isEmpty
+      builder: (context, controller, _) {
+        final onPressed = session.voices.isEmpty
             ? session.loadModels
-            : () => controller.isOpen ? controller.close() : controller.open(),
-        icon: const Icon(Icons.record_voice_over, size: 16),
-        label: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: theme.textTheme.labelMedium),
-            const Icon(Icons.expand_more, size: 16),
-          ],
-        ),
-      ),
+            : () => controller.isOpen ? controller.close() : controller.open();
+        if (compact) {
+          return Tooltip(
+            message: 'Voice: $label',
+            child: TextButton(
+              onPressed: onPressed,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [Icon(Icons.record_voice_over, size: 18), Icon(Icons.expand_more, size: 16)],
+              ),
+            ),
+          );
+        }
+        return TextButton.icon(
+          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+          onPressed: onPressed,
+          icon: const Icon(Icons.record_voice_over, size: 16),
+          label: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.labelMedium),
+              ),
+              const Icon(Icons.expand_more, size: 16),
+            ],
+          ),
+        );
+      },
     );
   }
 }

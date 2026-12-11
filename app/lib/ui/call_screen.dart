@@ -504,7 +504,7 @@ class _CallControls extends StatelessWidget {
           ),
           _CircleAction(
             icon: Icons.timer_outlined,
-            label: '${(session.silenceMs / 1000).toStringAsFixed(1)}s',
+            label: 'Auto-send ${(session.silenceMs / 1000).toStringAsFixed(1)}s',
             active: false,
             onPressed: () => _showPauseSheet(context),
           ),
