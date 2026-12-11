@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DailyScene } from "./curriculum/a2-to-b1";
 import type { CurriculumUnitData, ErrorPatternRecord, PatternObservation } from "./db/repository";
 import type { ChatMessage, LanguageModel } from "./llm/language-model";
 import { SUMMARIZER_SYSTEM } from "./prompts";
@@ -35,6 +36,7 @@ export interface SummarizeInput {
   turnsCount: number;
   reachedStretch: boolean;
   priorWeakPatterns: ErrorPatternRecord[];
+  scene?: DailyScene | null;
 }
 
 export interface SessionSummarizer {
@@ -56,6 +58,9 @@ export function createSummarizer(model: LanguageModel): SessionSummarizer {
 
       const user = [
         `Unit: ${input.unit.title} (slug: ${input.unit.slug}, band: ${input.unit.cefrBand})`,
+        ...(input.scene
+          ? [`Practiced scene: "${input.scene.title}" — ${input.scene.setting} (Tutor role: ${input.scene.tutorRole})`]
+          : []),
         `Target structures: ${input.unit.structures.map((s) => s.pattern).join("; ")}`,
         `Stats: turns=${input.turnsCount}, naturalTurns=${input.naturalTurns}, drillsCompleted=${input.drillsCompleted}/3, reachedB1Stretch=${input.reachedStretch}`,
         `Prior weak patterns: ${weakText}`,
@@ -89,7 +94,7 @@ export function fallbackSummary(input: SummarizeInput): SessionSummaryOutput {
   }
   const mastered = input.drillsCompleted >= 3 && majorCards.length <= 1 && input.naturalTurns >= Math.ceil(input.turnsCount * 0.5);
   return {
-    summary: `You completed ${input.turnsCount} speaking turns on "${input.unit.title}"${input.reachedStretch ? " and scaled up to B1 stretch level" : ""}.`,
+    summary: `You completed ${input.turnsCount} speaking turns on "${input.unit.title}"${input.scene ? ` in the "${input.scene.title}" scene` : ""}${input.reachedStretch ? " and scaled up to B1 stretch level" : ""}.`,
     wins: [
       input.drillsCompleted > 0 ? `Completed ${input.drillsCompleted} of 3 spoken drills.` : "Practiced live conversation smoothly.",
       ...(input.reachedStretch ? ["Escalated to B1 stretch connectors during the session."] : []),

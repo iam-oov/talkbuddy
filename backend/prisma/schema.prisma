@@ -16,25 +16,28 @@ model Learner {
   updatedAt     DateTime        @updatedAt
   progress      UnitProgress[]
   errorPatterns ErrorPattern[]
-  tasks         Task[]
-  sessions      StudySession[]
+  tasks            Task[]
+  sessions         StudySession[]
+  dailySceneCaches DailySceneCache[]
 }
 
 model CurriculumUnit {
-  id         String         @id @default(cuid())
-  slug       String         @unique
-  orderIndex Int            @unique
-  title      String
-  cefrBand   String
-  summary    String
-  structures Json
-  drillSeeds Json
-  b1Stretch  Json
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
-  progress   UnitProgress[]
-  tasks      Task[]
-  sessions   StudySession[]
+  id               String            @id @default(cuid())
+  slug             String            @unique
+  orderIndex       Int               @unique
+  title            String
+  cefrBand         String
+  summary          String
+  structures       Json
+  drillSeeds       Json
+  sceneSeeds       Json              @default("[]")
+  b1Stretch        Json
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  progress         UnitProgress[]
+  tasks            Task[]
+  sessions         StudySession[]
+  dailySceneCaches DailySceneCache[]
 }
 
 model UnitProgress {
@@ -94,6 +97,21 @@ model StudySession {
   wins            Json?
   focusNext       Json?
   transcript      Json?
+  scene           Json?
   learner         Learner        @relation(fields: [learnerId], references: [id], onDelete: Cascade)
   unit            CurriculumUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+}
+
+model DailySceneCache {
+  id        String         @id @default(cuid())
+  learnerId String
+  unitId    String
+  dayKey    String
+  scene     Json
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  learner   Learner        @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  unit      CurriculumUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@unique([learnerId, unitId, dayKey])
 }

@@ -1,10 +1,12 @@
-import { A2_TO_B1_CURRICULUM } from "../curriculum/a2-to-b1";
+import { A2_TO_B1_CURRICULUM, type DailyScene } from "../curriculum/a2-to-b1";
 import type { ChatMessage } from "../llm/language-model";
 import {
   computeLearnerLevel,
   computeNextStreak,
   DEFAULT_LEARNER_ID,
+  pickDeterministicSeed,
   selectRecommendedUnit,
+  utcDayKey,
   type CompletedSessionResult,
   type CompleteSessionInput,
   type CurriculumUnitData,
@@ -41,6 +43,7 @@ export class InMemoryTutorRepository implements TutorRepository {
   private readonly patterns = new Map<string, ErrorPatternRecord & { learnerId: string }>();
   private readonly tasks: Array<TaskRecord & { learnerId: string }> = [];
   private readonly sessions = new Map<string, StoredSession>();
+  private readonly sceneCache = new Map<string, DailyScene>();
   private seq = 1;
 
   async ensureSeeded(learnerId = DEFAULT_LEARNER_ID): Promise<void> {
@@ -50,13 +53,17 @@ export class InMemoryTutorRepository implements TutorRepository {
   }
 
   async listUnits(learnerId = DEFAULT_LEARNER_ID): Promise<UnitWithProgress[]> {
+    const dayKey = utcDayKey();
+    const recentScenes = await this.listRecentScenes(learnerId, 8);
     return this.units.map((unit) => {
       const entry = this.progress.get(`${learnerId}:${unit.id}`);
+      const cached = this.sceneCache.get(`${learnerId}:${unit.id}:${dayKey}`) ?? null;
       return {
         ...unit,
         status: entry?.status ?? "pending",
         attempts: entry?.attempts ?? 0,
         masteredAt: entry?.masteredAt ?? null,
+        todayScene: cached ?? pickDeterministicSeed(unit, dayKey, recentScenes),
       };
     });
   }
@@ -106,7 +113,11 @@ export class InMemoryTutorRepository implements TutorRepository {
     return detail;
   }
 
-  async createSession(unitId: string, learnerId = DEFAULT_LEARNER_ID): Promise<{ id: string }> {
+  async createSession(
+    unitId: string,
+    learnerId = DEFAULT_LEARNER_ID,
+    scene: DailyScene | null = null,
+  ): Promise<{ id: string }> {
     await this.ensureSeeded(learnerId);
     const unit = await this.getUnit(unitId, learnerId);
     const id = `session-${this.seq++}`;
@@ -124,6 +135,7 @@ export class InMemoryTutorRepository implements TutorRepository {
       recapSummary: null,
       wins: [],
       focusNext: [],
+      scene,
       transcript: [],
     });
     return { id };
@@ -211,6 +223,7 @@ export class InMemoryTutorRepository implements TutorRepository {
       recapSummary: input.recapSummary,
       wins: input.wins,
       focusNext: input.focusNext,
+      scene: input.scene !== undefined ? input.scene : (existingSession?.scene ?? null),
       transcript: input.transcript as ChatMessage[],
     };
     this.sessions.set(input.sessionId, updated);
@@ -220,6 +233,22 @@ export class InMemoryTutorRepository implements TutorRepository {
       unitStatus: nextStatus,
       nextTask,
     };
+  }
+
+  async getCachedScene(learnerId: string, unitId: string, dayKey: string): Promise<DailyScene | null> {
+    return this.sceneCache.get(`${learnerId}:${unitId}:${dayKey}`) ?? null;
+  }
+
+  async saveCachedScene(learnerId: string, unitId: string, dayKey: string, scene: DailyScene): Promise<void> {
+    this.sceneCache.set(`${learnerId}:${unitId}:${dayKey}`, scene);
+  }
+
+  async listRecentScenes(learnerId: string, limit = 8): Promise<DailyScene[]> {
+    return [...this.sessions.values()]
+      .filter((session) => session.learnerId === learnerId && session.scene !== null)
+      .sort((a, b) => (b.endedAt ?? b.startedAt).localeCompare(a.endedAt ?? a.startedAt))
+      .slice(0, limit)
+      .map((session) => session.scene!);
   }
 }
 

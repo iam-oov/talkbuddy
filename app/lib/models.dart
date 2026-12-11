@@ -123,6 +123,38 @@ class B1StretchGuide {
   final String stretchPrompt;
 }
 
+class DailyScene {
+  const DailyScene({
+    required this.id,
+    required this.title,
+    required this.setting,
+    required this.tutorRole,
+    required this.openingQuestion,
+  });
+
+  factory DailyScene.fromJson(Map<String, dynamic> json) => DailyScene(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        setting: json['setting'] as String,
+        tutorRole: json['tutorRole'] as String,
+        openingQuestion: json['openingQuestion'] as String,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'setting': setting,
+        'tutorRole': tutorRole,
+        'openingQuestion': openingQuestion,
+      };
+
+  final String id;
+  final String title;
+  final String setting;
+  final String tutorRole;
+  final String openingQuestion;
+}
+
 class CurriculumUnit {
   const CurriculumUnit({
     required this.id,
@@ -136,24 +168,36 @@ class CurriculumUnit {
     required this.b1Stretch,
     required this.status,
     required this.attempts,
+    this.todayScene,
   });
 
-  factory CurriculumUnit.fromJson(Map<String, dynamic> json) => CurriculumUnit(
-        id: json['id'] as String,
-        slug: json['slug'] as String,
-        orderIndex: json['orderIndex'] as int,
-        title: json['title'] as String,
-        cefrBand: json['cefrBand'] as String,
-        summary: json['summary'] as String,
-        structures: [
-          for (final item in json['structures'] as List<dynamic>)
-            GrammarStructure.fromJson(item as Map<String, dynamic>),
-        ],
-        drillSeeds: [for (final item in json['drillSeeds'] as List<dynamic>) item as String],
-        b1Stretch: B1StretchGuide.fromJson(json['b1Stretch'] as Map<String, dynamic>),
-        status: json['status'] as String,
-        attempts: json['attempts'] as int,
-      );
+  factory CurriculumUnit.fromJson(Map<String, dynamic> json) {
+    final rawToday = json['todayScene'] as Map<String, dynamic>?;
+    final rawSeeds = json['sceneSeeds'] as List<dynamic>?;
+    DailyScene? parsedScene;
+    if (rawToday != null) {
+      parsedScene = DailyScene.fromJson(rawToday);
+    } else if (rawSeeds != null && rawSeeds.isNotEmpty) {
+      parsedScene = DailyScene.fromJson(rawSeeds.first as Map<String, dynamic>);
+    }
+    return CurriculumUnit(
+      id: json['id'] as String,
+      slug: json['slug'] as String,
+      orderIndex: json['orderIndex'] as int,
+      title: json['title'] as String,
+      cefrBand: json['cefrBand'] as String,
+      summary: json['summary'] as String,
+      structures: [
+        for (final item in json['structures'] as List<dynamic>)
+          GrammarStructure.fromJson(item as Map<String, dynamic>),
+      ],
+      drillSeeds: [for (final item in json['drillSeeds'] as List<dynamic>) item as String],
+      b1Stretch: B1StretchGuide.fromJson(json['b1Stretch'] as Map<String, dynamic>),
+      status: json['status'] as String,
+      attempts: json['attempts'] as int,
+      todayScene: parsedScene,
+    );
+  }
 
   final String id;
   final String slug;
@@ -166,6 +210,7 @@ class CurriculumUnit {
   final B1StretchGuide b1Stretch;
   final String status;
   final int attempts;
+  final DailyScene? todayScene;
 }
 
 class ErrorPattern {
@@ -231,20 +276,25 @@ class StudySessionSummary {
     this.recapSummary,
     required this.wins,
     required this.focusNext,
+    this.scene,
   });
 
-  factory StudySessionSummary.fromJson(Map<String, dynamic> json) => StudySessionSummary(
-        id: json['id'] as String,
-        unitId: json['unitId'] as String,
-        unitTitle: json['unitTitle'] as String,
-        turnsCount: json['turnsCount'] as int,
-        naturalTurns: json['naturalTurns'] as int,
-        drillsCompleted: json['drillsCompleted'] as int,
-        reachedStretch: json['reachedStretch'] as bool,
-        recapSummary: json['recapSummary'] as String?,
-        wins: [for (final item in (json['wins'] as List<dynamic>? ?? const [])) item as String],
-        focusNext: [for (final item in (json['focusNext'] as List<dynamic>? ?? const [])) item as String],
-      );
+  factory StudySessionSummary.fromJson(Map<String, dynamic> json) {
+    final rawScene = json['scene'] as Map<String, dynamic>?;
+    return StudySessionSummary(
+      id: json['id'] as String,
+      unitId: json['unitId'] as String,
+      unitTitle: json['unitTitle'] as String,
+      turnsCount: json['turnsCount'] as int,
+      naturalTurns: json['naturalTurns'] as int,
+      drillsCompleted: json['drillsCompleted'] as int,
+      reachedStretch: json['reachedStretch'] as bool,
+      recapSummary: json['recapSummary'] as String?,
+      wins: [for (final item in (json['wins'] as List<dynamic>? ?? const [])) item as String],
+      focusNext: [for (final item in (json['focusNext'] as List<dynamic>? ?? const [])) item as String],
+      scene: rawScene != null ? DailyScene.fromJson(rawScene) : null,
+    );
+  }
 
   final String id;
   final String unitId;
@@ -256,6 +306,7 @@ class StudySessionSummary {
   final String? recapSummary;
   final List<String> wins;
   final List<String> focusNext;
+  final DailyScene? scene;
 }
 
 class HomeSnapshot {
@@ -319,10 +370,12 @@ class LivePhaseState {
     this.stretchHint,
     this.stretchConnectors = const [],
     this.microDrillTip,
+    this.scene,
   });
 
   factory LivePhaseState.fromJson(Map<String, dynamic> json) {
     final rawTip = json['microDrillTip'] as Map<String, dynamic>?;
+    final rawScene = json['scene'] as Map<String, dynamic>?;
     return LivePhaseState(
       phase: json['phase'] as String,
       difficulty: (json['difficulty'] as String?) ?? 'base',
@@ -349,6 +402,7 @@ class LivePhaseState {
               why: rawTip['why'] as String,
             )
           : null,
+      scene: rawScene != null ? DailyScene.fromJson(rawScene) : null,
     );
   }
 
@@ -366,6 +420,7 @@ class LivePhaseState {
   final String? stretchHint;
   final List<String> stretchConnectors;
   final StructureNote? microDrillTip;
+  final DailyScene? scene;
 
   bool get isStretched => difficulty == 'stretched';
 }
@@ -385,10 +440,12 @@ class SessionRecap {
     required this.reachedStretch,
     this.nextTaskTitle,
     this.nextTaskDescription,
+    this.scene,
   });
 
   factory SessionRecap.fromJson(Map<String, dynamic> json) {
     final rawTask = json['nextTask'] as Map<String, dynamic>?;
+    final rawScene = json['scene'] as Map<String, dynamic>?;
     return SessionRecap(
       sessionId: json['sessionId'] as String,
       unitId: json['unitId'] as String,
@@ -403,6 +460,7 @@ class SessionRecap {
       reachedStretch: json['reachedStretch'] as bool,
       nextTaskTitle: rawTask?['title'] as String?,
       nextTaskDescription: rawTask?['description'] as String?,
+      scene: rawScene != null ? DailyScene.fromJson(rawScene) : null,
     );
   }
 
@@ -419,4 +477,5 @@ class SessionRecap {
   final bool reachedStretch;
   final String? nextTaskTitle;
   final String? nextTaskDescription;
+  final DailyScene? scene;
 }

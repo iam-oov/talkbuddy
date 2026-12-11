@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { DailyScene } from "../curriculum/a2-to-b1";
 import { InMemoryTutorRepository } from "./memory-repository";
-import { computeNextStreak, DEFAULT_LEARNER_ID } from "./repository";
+import { computeNextStreak, DEFAULT_LEARNER_ID, utcDayKey } from "./repository";
 
 describe("TutorRepository", () => {
   it("seeds the 12-unit A2-to-B1 curriculum and recommends unit 1 first", async () => {
@@ -66,5 +67,56 @@ describe("TutorRepository", () => {
     expect(computeNextStreak(day1, 1, sameDay)).toBe(1);
     expect(computeNextStreak(day1, 1, nextDay)).toBe(2);
     expect(computeNextStreak(day1, 4, skippedDay)).toBe(1);
+  });
+
+  it("resolves todayScene from cache or curated seeds and persists scenes on sessions", async () => {
+    const repo = new InMemoryTutorRepository();
+    const initialHome = await repo.getHome();
+    const unit1 = initialHome.recommendedUnit;
+
+    // Cold-start immediately resolves a deterministic curated seed
+    expect(unit1.sceneSeeds).toHaveLength(3);
+    expect(unit1.sceneSeeds.map((seed) => seed.id)).toContain(unit1.todayScene.id);
+
+    // Caching a generated scene for today overrides todayScene on listUnits/getUnit/getHome
+    const cachedScene: DailyScene = {
+      id: "scene-cached-1",
+      title: "Bookshop Rain Break",
+      setting: "You chat with a neighbor while waiting out a quick shower inside a bookshop.",
+      tutorRole: "A friendly neighbor browsing books",
+      openingQuestion: "This rain came out of nowhere! What are you reading these days?",
+    };
+    const today = utcDayKey();
+    await repo.saveCachedScene(DEFAULT_LEARNER_ID, unit1.id, today, cachedScene);
+
+    expect(await repo.getCachedScene(DEFAULT_LEARNER_ID, unit1.id, today)).toEqual(cachedScene);
+    const updatedUnit = await repo.getUnit(unit1.id);
+    expect(updatedUnit?.todayScene).toEqual(cachedScene);
+
+    // Persisting a session stores its scene and surfaces it via lastSession and listRecentScenes
+    const created = await repo.createSession(unit1.id, DEFAULT_LEARNER_ID, cachedScene);
+    await repo.completeSession({
+      sessionId: created.id,
+      learnerId: DEFAULT_LEARNER_ID,
+      unitId: unit1.id,
+      turnsCount: 4,
+      naturalTurns: 3,
+      drillsCompleted: 3,
+      reachedStretch: false,
+      recapSummary: "Practiced in the bookshop scene.",
+      wins: ["Used present continuous cleanly."],
+      focusNext: ["Keep contrasting routines."],
+      transcript: [{ role: "user", content: "I'm reading a sci-fi book this week." }],
+      scene: cachedScene,
+      masteredUnit: false,
+      observedPatterns: [],
+      resolvedCategories: [],
+      nextTask: null,
+    });
+
+    const homeAfter = await repo.getHome();
+    expect(homeAfter.lastSession?.scene).toEqual(cachedScene);
+    const recentScenes = await repo.listRecentScenes(DEFAULT_LEARNER_ID);
+    expect(recentScenes[0]).toEqual(cachedScene);
   });
 });

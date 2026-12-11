@@ -391,6 +391,31 @@ class _FocusCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (phase!.scene != null) ...[
+                Row(
+                  children: [
+                    Icon(Icons.theater_comedy_rounded, size: 16, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        phase!.scene!.title,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  phase!.scene!.setting,
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Role: ${phase!.scene!.tutorRole}',
+                  style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 10),
+              ],
               Row(
                 children: [
                   Icon(Icons.track_changes_rounded, size: 16, color: scheme.primary),

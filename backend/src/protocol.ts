@@ -1,8 +1,16 @@
 import { z } from "zod";
-import type { GrammarStructure } from "./curriculum/a2-to-b1";
+import type { DailyScene, GrammarStructure } from "./curriculum/a2-to-b1";
 import type { UnitStatus } from "./db/repository";
 import type { ModelOption } from "./llm/catalog";
 import type { VoiceOption } from "./tts/catalog";
+
+export const DailySceneSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  setting: z.string().min(1),
+  tutorRole: z.string().min(1),
+  openingQuestion: z.string().min(1),
+});
 
 export const CardSchema = z.object({
   was_fine: z.boolean(),
@@ -35,6 +43,7 @@ export interface PhaseUpdate {
   stretchHint?: string;
   stretchConnectors?: string[];
   microDrillTip?: { issue: string; fix: string; why: string };
+  scene?: DailyScene;
 }
 
 export interface SessionRecap {
@@ -50,6 +59,7 @@ export interface SessionRecap {
   naturalTurns: number;
   reachedStretch: boolean;
   nextTask: { title: string; description: string } | null;
+  scene: DailyScene | null;
 }
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
@@ -59,7 +69,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("interrupted"), turnId: z.number(), spokenText: z.string() }),
   z.object({ type: z.literal("set_model"), model: z.string() }),
   z.object({ type: z.literal("set_voice"), voice: z.string() }),
-  z.object({ type: z.literal("start_session"), unitId: z.string().optional() }),
+  z.object({ type: z.literal("start_session"), unitId: z.string().optional(), scene: DailySceneSchema.optional() }),
   z.object({ type: z.literal("skip_to_chat") }),
   z.object({ type: z.literal("end_session") }),
 ]);

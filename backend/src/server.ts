@@ -2,12 +2,16 @@ import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { WebSocketServer } from "ws";
+import { z } from "zod";
 import { createGoogleTokenVerifier, parseAllowedEmails, resolveAuth, type AuthConfig } from "./auth";
 import { createCoach } from "./coach";
+import type { DailyScene } from "./curriculum/a2-to-b1";
 import { createRepository } from "./db";
+import { utcDayKey, type CurriculumUnitData } from "./db/repository";
 import { createModel, DEFAULT_MODEL_ID, listModels } from "./llm/catalog";
 import type { LanguageModel } from "./llm/language-model";
 import { encodeAudioFrame, parseClientMessage, type ServerMessage } from "./protocol";
+import { createSceneGenerator, fallbackSceneFromSeeds } from "./scene-generator";
 import { Session } from "./session";
 import { startSpeech } from "./speech";
 import { createSummarizer } from "./summarizer";
@@ -38,11 +42,99 @@ const agentsFor = (model: LanguageModel) => ({
 const initialVoiceId = () => defaultVoiceId();
 
 const { repo, close: closeRepo, persistent } = createRepository();
+const warmingScenes = new Set<string>();
+const SwapSceneBodySchema = z.object({
+  unitId: z.string().min(1),
+  currentSceneTitle: z.string().optional(),
+});
 
 const sendJson = (response: ServerResponse, body: unknown, status = 200) => {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(body));
 };
+
+async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.byteLength;
+    if (size > 65_536) throw new Error("payload_too_large");
+    chunks.push(buffer);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+async function generateAndCacheScene(
+  learnerId: string,
+  unit: CurriculumUnitData,
+  excluded: Array<{ title: string; setting?: string }>,
+): Promise<DailyScene> {
+  const dayKey = utcDayKey();
+  const [home, recentScenes] = await Promise.all([
+    repo.getHome(learnerId),
+    repo.listRecentScenes(learnerId, 8),
+  ]);
+  const excludedScenes = [
+    ...excluded,
+    ...recentScenes.map((scene) => ({ title: scene.title, setting: scene.setting })),
+  ];
+  const model = createModel(DEFAULT_MODEL_ID);
+  const scene = model
+    ? await createSceneGenerator(model).generate({
+        unit,
+        weakPatterns: home.weakPatterns,
+        activeTask: home.activeTask,
+        recentSessions: home.lastSession ? [home.lastSession] : [],
+        excludedScenes,
+      })
+    : fallbackSceneFromSeeds(
+        unit,
+        excludedScenes.map((entry) => entry.title),
+      );
+  await repo.saveCachedScene(learnerId, unit.id, dayKey, scene);
+  return scene;
+}
+
+async function warmDailyScene(
+  learnerId: string,
+  unit: CurriculumUnitData,
+  options?: { force?: boolean; excludedScene?: DailyScene | null },
+): Promise<void> {
+  const dayKey = utcDayKey();
+  const inflightKey = `${learnerId}:${unit.id}:${dayKey}`;
+  if (warmingScenes.has(inflightKey)) return;
+  const model = createModel(DEFAULT_MODEL_ID);
+  if (!model) return;
+  if (!options?.force) {
+    const existing = await repo.getCachedScene(learnerId, unit.id, dayKey);
+    if (existing) return;
+  }
+  warmingScenes.add(inflightKey);
+  try {
+    const excluded = options?.excludedScene
+      ? [{ title: options.excludedScene.title, setting: options.excludedScene.setting }]
+      : [];
+    await generateAndCacheScene(learnerId, unit, excluded);
+  } catch (error) {
+    console.error(`[scenes] background warm-up failed for ${inflightKey}:`, error);
+  } finally {
+    warmingScenes.delete(inflightKey);
+  }
+}
+
+async function pregenerateNextScene(learnerId: string, completedScene: DailyScene | null): Promise<void> {
+  try {
+    const home = await repo.getHome(learnerId);
+    await warmDailyScene(learnerId, home.recommendedUnit, {
+      force: true,
+      excludedScene: completedScene,
+    });
+  } catch (error) {
+    console.error(`[scenes] post-session pre-generation failed:`, error);
+  }
+}
 
 const http = createServer((request, response) => {
   void handleHttp(request, response);
@@ -58,7 +150,13 @@ async function handleHttp(request: IncomingMessage, response: ServerResponse): P
   }
 
   let learnerId = "default";
-  if (pathname === "/models" || pathname === "/home" || pathname === "/units" || pathname.startsWith("/sessions/")) {
+  if (
+    pathname === "/models" ||
+    pathname === "/home" ||
+    pathname === "/units" ||
+    pathname === "/scenes/swap" ||
+    pathname.startsWith("/sessions/")
+  ) {
     const auth = await resolveAuth(request, AUTH_CONFIG);
     if (!auth.ok) {
       sendJson(response, { error: auth.error }, auth.status);
@@ -81,12 +179,43 @@ async function handleHttp(request: IncomingMessage, response: ServerResponse): P
     if (pathname === "/home") {
       const home = await repo.getHome(learnerId);
       sendJson(response, home);
+      void warmDailyScene(learnerId, home.recommendedUnit);
       return;
     }
 
     if (pathname === "/units") {
       const units = await repo.listUnits(learnerId);
       sendJson(response, { units });
+      return;
+    }
+
+    if (pathname === "/scenes/swap") {
+      if (request.method !== "POST") {
+        sendJson(response, { error: "method_not_allowed" }, 405);
+        return;
+      }
+      let rawBody: unknown;
+      try {
+        rawBody = await readJsonBody(request);
+      } catch {
+        sendJson(response, { error: "invalid_json" }, 400);
+        return;
+      }
+      const parsed = SwapSceneBodySchema.safeParse(rawBody);
+      if (!parsed.success) {
+        sendJson(response, { error: "invalid_body" }, 400);
+        return;
+      }
+      const unit = await repo.getUnit(parsed.data.unitId, learnerId);
+      if (!unit) {
+        sendJson(response, { error: "unit_not_found" }, 404);
+        return;
+      }
+      const excluded = parsed.data.currentSceneTitle
+        ? [{ title: parsed.data.currentSceneTitle }]
+        : [];
+      const scene = await generateAndCacheScene(learnerId, unit, excluded);
+      sendJson(response, { scene });
       return;
     }
 
@@ -156,6 +285,9 @@ sockets.on("connection", (socket, request) => {
     repo,
     learnerId,
     tts: initialTts,
+    onSessionCompleted: ({ learnerId: completedLearnerId, scene }) => {
+      void pregenerateNextScene(completedLearnerId, scene);
+    },
   });
   const switchModel = (requested: string) => {
     const model = createModel(requested);

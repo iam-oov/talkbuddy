@@ -8,6 +8,7 @@ import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
 import 'package:talkbuddy/core/mailbox/mailbox_screen.dart';
 import 'package:talkbuddy/models.dart';
 import 'package:talkbuddy/session/session_controller.dart';
+import 'package:talkbuddy/ui/call_screen.dart';
 import 'package:talkbuddy/ui/correction_card.dart';
 import 'package:talkbuddy/ui/recap_screen.dart';
 
@@ -138,7 +139,7 @@ void main() {
     expect(phase.stretchConnectors, ['while', 'even though']);
   });
 
-  testWidgets('RecapScreen renders mastery status, B1 stretch badge, and next micro-task', (tester) async {
+  testWidgets('RecapScreen renders mastery status, B1 stretch badge, scene subtitle, and next micro-task', (tester) async {
     var closed = false;
     await tester.pumpWidget(MaterialApp(
       home: RecapScreen(
@@ -156,6 +157,13 @@ void main() {
           reachedStretch: true,
           nextTaskTitle: 'Tell a quick story',
           nextTaskDescription: 'Use 3 past-tense verbs next session.',
+          scene: DailyScene(
+            id: 'scene-1',
+            title: 'Coffee Line Catch-Up',
+            setting: 'You run into a friend waiting for morning coffee.',
+            tutorRole: 'A friendly coworker in the coffee line',
+            openingQuestion: 'Hey! What are you working on today?',
+          ),
         ),
         onDone: () => closed = true,
       ),
@@ -163,9 +171,73 @@ void main() {
 
     expect(find.text('Unit Mastered'), findsOneWidget);
     expect(find.text('B1 Stretch Reached'), findsOneWidget);
+    expect(find.text('Scene: Coffee Line Catch-Up'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Tell a quick story'), 200);
     expect(find.text('Tell a quick story'), findsOneWidget);
     await tester.tap(find.text('Back to Home'));
     expect(closed, isTrue);
+  });
+
+  test('DailyScene serializes cleanly and LivePhaseState parses active scene', () {
+    const scene = DailyScene(
+      id: 'scene-1',
+      title: 'Coffee Line Catch-Up',
+      setting: 'You run into a friend waiting for morning coffee.',
+      tutorRole: 'A friendly coworker in the coffee line',
+      openingQuestion: 'Hey! What are you working on today?',
+    );
+    final roundTripped = DailyScene.fromJson(scene.toJson());
+    expect(roundTripped.id, scene.id);
+    expect(roundTripped.title, scene.title);
+    expect(roundTripped.setting, scene.setting);
+    expect(roundTripped.tutorRole, scene.tutorRole);
+    expect(roundTripped.openingQuestion, scene.openingQuestion);
+
+    final phase = LivePhaseState.fromJson({
+      'phase': 'conversation',
+      'difficulty': 'base',
+      'unitId': 'unit-1',
+      'unitTitle': 'Right Now vs. Routines',
+      'cefrBand': 'A2',
+      'structures': const <Map<String, dynamic>>[],
+      'mission': 'Keep am/is/are + -ing for now and simple present for routines.',
+      'scene': scene.toJson(),
+    });
+    expect(phase.scene?.title, 'Coffee Line Catch-Up');
+    expect(phase.scene?.tutorRole, 'A friendly coworker in the coffee line');
+  });
+
+  testWidgets('CallScreen displays the active scene card during guided conversation', (tester) async {
+    final session = SessionController()
+      ..state = SessionState.listening
+      ..livePhase = const LivePhaseState(
+        phase: 'conversation',
+        difficulty: 'base',
+        unitId: 'unit-1',
+        unitTitle: 'Right Now vs. Routines',
+        cefrBand: 'A2',
+        structures: [],
+        mission: 'Contrast routines with what you are doing right now.',
+        scene: DailyScene(
+          id: 'scene-1',
+          title: 'Coffee Line Catch-Up',
+          setting: 'You run into a friend waiting for morning coffee.',
+          tutorRole: 'A friendly coworker in the coffee line',
+          openingQuestion: 'Hey! What are you working on today?',
+        ),
+      );
+
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: CallScreen(session: session),
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.text('Coffee Line Catch-Up'), findsOneWidget);
+    expect(find.text('You run into a friend waiting for morning coffee.'), findsOneWidget);
+    expect(find.text('Role: A friendly coworker in the coffee line'), findsOneWidget);
+    expect(find.text('Active focus'), findsOneWidget);
   });
 }
