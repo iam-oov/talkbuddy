@@ -29,10 +29,12 @@ Uri _httpUri(String path) => Uri.parse(backendUrl.replaceFirst('ws', 'http')).re
 class SessionController extends ChangeNotifier {
   SessionController({
     this.tokenProvider,
+    this.sceneSwapper,
     this.hintSilenceDuration = const Duration(seconds: 7),
   });
 
   final Future<String?> Function()? tokenProvider;
+  final Future<DailyScene?> Function(String unitId, String? currentTitle)? sceneSwapper;
   final Duration hintSilenceDuration;
   @visibleForTesting
   void Function(Map<String, Object>)? debugOnSend;
@@ -64,6 +66,8 @@ class SessionController extends ChangeNotifier {
   String? selectedUnitId;
   bool loadingHome = false;
   String? homeError;
+  final Map<String, DailyScene> _sceneOverrides = {};
+  String? swappingSceneUnitId;
 
   LivePhaseState? livePhase;
   TurnHints? currentHints;
@@ -112,6 +116,29 @@ class SessionController extends ChangeNotifier {
   void selectUnit(String unitId) {
     selectedUnitId = unitId;
     notifyListeners();
+  }
+
+  DailyScene? sceneFor(CurriculumUnit unit) => _sceneOverrides[unit.id] ?? unit.todayScene;
+
+  Future<void> swapScene(CurriculumUnit unit) async {
+    if (swappingSceneUnitId == unit.id) return;
+    swappingSceneUnitId = unit.id;
+    error = null;
+    notifyListeners();
+    try {
+      final currentTitle = sceneFor(unit)?.title;
+      final swapped = sceneSwapper != null
+          ? await sceneSwapper!(unit.id, currentTitle)
+          : await _postSwapScene(unit.id, currentTitle);
+      if (swapped != null) {
+        _sceneOverrides[unit.id] = swapped;
+      }
+    } catch (e) {
+      error = 'Could not swap scene ($e)';
+    } finally {
+      swappingSceneUnitId = null;
+      notifyListeners();
+    }
   }
 
   void dismissRecap() {
@@ -193,6 +220,33 @@ class SessionController extends ChangeNotifier {
       }
       final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
       return jsonDecode(body) as Map<String, dynamic>;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<DailyScene?> _postSwapScene(String unitId, String? currentSceneTitle) async {
+    final headers = await _resolveAuthHeaders();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final request = await client.postUrl(_httpUri('/scenes/swap')).timeout(const Duration(seconds: 10));
+      headers.forEach(request.headers.set);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'unitId': unitId,
+        'currentSceneTitle': ?currentSceneTitle,
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw HttpException('Not authorized (${response.statusCode})');
+      }
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final rawScene = decoded['scene'] as Map<String, dynamic>?;
+      return rawScene != null ? DailyScene.fromJson(rawScene) : null;
     } finally {
       client.close(force: true);
     }
@@ -286,6 +340,7 @@ class SessionController extends ChangeNotifier {
     endingCall = false;
     _setState(SessionState.offline);
     selectedUnitId = null;
+    _sceneOverrides.clear();
     unawaited(loadDashboard());
   }
 
@@ -353,10 +408,13 @@ class SessionController extends ChangeNotifier {
         final audio = await _mic.start();
         await _speaker.enterCall();
         _micSubscription = audio.listen((chunk) => _channel?.sink.add(chunk));
-        final chosenUnit = activeUnit?.id ?? selectedUnitId;
+        final currentUnit = activeUnit;
+        final chosenUnit = currentUnit?.id ?? selectedUnitId;
+        final chosenScene = currentUnit != null ? sceneFor(currentUnit) : null;
         _send({
           'type': 'start_session',
           'unitId': ?chosenUnit,
+          if (chosenScene != null) 'scene': chosenScene.toJson(),
         });
         _setState(SessionState.thinking);
       case 'phase_update':

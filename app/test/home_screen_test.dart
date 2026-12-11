@@ -5,7 +5,8 @@ import 'package:talkbuddy/models.dart';
 import 'package:talkbuddy/session/session_controller.dart';
 import 'package:talkbuddy/ui/home_screen.dart';
 
-CurriculumUnit _unit(int index, String title, String status, {String? drill}) => CurriculumUnit.fromJson({
+CurriculumUnit _unit(int index, String title, String status, {String? drill, Map<String, dynamic>? scene}) =>
+    CurriculumUnit.fromJson({
       'id': 'unit-$index',
       'slug': 'unit-$index',
       'orderIndex': index,
@@ -16,18 +17,42 @@ CurriculumUnit _unit(int index, String title, String status, {String? drill}) =>
         {'pattern': 'Pattern of $title', 'explanation': 'x', 'examples': ['e']},
       ],
       'drillSeeds': [drill ?? 'Drill of $title.'],
+      'todayScene': scene ??
+          {
+            'id': 'scene-$index',
+            'title': 'Scene for $title',
+            'setting': 'You chat with a friend about $title.',
+            'tutorRole': 'A friendly neighbor',
+            'openingQuestion': 'Hey! What are you up to today?',
+          },
       'b1Stretch': {'connectors': <String>[], 'upgrades': <String>[], 'stretchPrompt': ''},
       'status': status,
       'attempts': 0,
     });
 
-SessionController _session({int streak = 0, TutorTask? task}) {
+SessionController _session({
+  int streak = 0,
+  TutorTask? task,
+  Future<DailyScene?> Function(String unitId, String? currentTitle)? sceneSwapper,
+}) {
   final units = [
-    _unit(1, 'Right Now vs. Routines', 'in_progress', drill: 'Tell me one project you are working on right now.'),
+    _unit(
+      1,
+      'Right Now vs. Routines',
+      'in_progress',
+      drill: 'Tell me one project you are working on right now.',
+      scene: {
+        'id': 'seed-1-coffee',
+        'title': 'Coffee Line Catch-Up',
+        'setting': 'You run into a friend waiting for morning coffee.',
+        'tutorRole': 'A friendly coworker in the coffee line',
+        'openingQuestion': 'Hey! What are you working on today?',
+      },
+    ),
     _unit(2, 'How to Do Things', 'pending'),
     _unit(3, 'Telling Past Stories', 'pending'),
   ];
-  return SessionController()
+  return SessionController(sceneSwapper: sceneSwapper)
     ..units = units
     ..voices = const [VoiceOption(id: 'deepgram-thalia', label: 'Thalia (Aura-2)', provider: 'Deepgram', available: true)]
     ..voiceId = 'deepgram-thalia'
@@ -60,16 +85,50 @@ Future<void> _pump(WidgetTester tester, SessionController session) async {
 }
 
 void main() {
-  testWidgets('Home opens the recommended unit as today\'s stop with one start action', (tester) async {
+  testWidgets('Home opens the recommended unit as today\'s stop with today\'s scene and one start action', (tester) async {
     await _pump(tester, _session());
 
     expect(find.text('Right Now vs. Routines'), findsOneWidget);
-    expect(find.text('“Tell me one project you are working on right now.”'), findsOneWidget);
+    expect(find.text("Today's scene"), findsOneWidget);
+    expect(find.text('Coffee Line Catch-Up'), findsOneWidget);
+    expect(find.text('You run into a friend waiting for morning coffee.'), findsOneWidget);
+    // The raw drill quote was replaced by today's daily micro-scenario
+    expect(find.text('“Tell me one project you are working on right now.”'), findsNothing);
+    expect(find.byKey(const Key('swap-scene')), findsOneWidget);
     expect(find.byKey(const Key('home-start')), findsOneWidget);
     expect(find.text('Start with Thalia'), findsOneWidget);
     expect(find.text('Start a streak today'), findsOneWidget);
     // Other units stay closed: their structures are not shown
     expect(find.text('Pattern of Telling Past Stories'), findsNothing);
+  });
+
+  testWidgets('tapping swap scene replaces the displayed scenario in place', (tester) async {
+    String? swappedUnitId;
+    String? excludedTitle;
+    final session = _session(
+      sceneSwapper: (unitId, currentTitle) async {
+        swappedUnitId = unitId;
+        excludedTitle = currentTitle;
+        return const DailyScene(
+          id: 'scene-swapped',
+          title: 'After-Work Gym Lobby',
+          setting: 'You bump into a neighbor at the gym entrance right after work.',
+          tutorRole: 'A chatty neighbor in workout gear',
+          openingQuestion: 'Oh hey, you are here early! What are you training tonight?',
+        );
+      },
+    );
+    await _pump(tester, session);
+
+    expect(find.text('Coffee Line Catch-Up'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('swap-scene')));
+    await tester.pumpAndSettle();
+
+    expect(swappedUnitId, 'unit-1');
+    expect(excludedTitle, 'Coffee Line Catch-Up');
+    expect(find.text('After-Work Gym Lobby'), findsOneWidget);
+    expect(find.text('You bump into a neighbor at the gym entrance right after work.'), findsOneWidget);
+    expect(find.text('Coffee Line Catch-Up'), findsNothing);
   });
 
   testWidgets('tapping another unit on the path opens it as today\'s stop', (tester) async {

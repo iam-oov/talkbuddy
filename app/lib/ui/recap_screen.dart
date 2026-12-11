@@ -52,6 +52,24 @@ class RecapScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(recap.unitTitle, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+            if (recap.scene != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(Icons.theater_comedy_rounded, size: 16, color: scheme.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Scene: ${recap.scene!.title}',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 8),
             Text(recap.summary, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant)),
             const SizedBox(height: 20),

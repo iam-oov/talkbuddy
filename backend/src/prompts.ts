@@ -1,3 +1,4 @@
+import type { DailyScene } from "./curriculum/a2-to-b1";
 import type { CurriculumUnitData, ErrorPatternRecord, TaskRecord } from "./db/repository";
 import type { DifficultyLevel, SessionPhase } from "./protocol";
 
@@ -13,6 +14,7 @@ export interface TutorPromptContext {
   activeTask: TaskRecord | null;
   weakPatterns: ErrorPatternRecord[];
   pendingMicroDrill: { issue: string; fix: string; why: string } | null;
+  scene?: DailyScene | null;
 }
 
 export const TUTOR_SYSTEM = `You are TalkBuddy, a warm, focused English speaking tutor in a live voice call helping a native Spanish speaker move from A2 to B1 fluency.
@@ -76,8 +78,11 @@ function buildPhaseInstructions(ctx: TutorPromptContext): string {
       const nextSeed = ctx.unit.drillSeeds[ctx.drillIndex] ?? "";
       const isLastDrill = ctx.drillIndex >= ctx.drillTotal;
       const forceAdvance = ctx.drillAttempts >= 1;
+      const lastDrillTransition = ctx.scene
+        ? `celebrate finishing the drills and immediately step into a light first-person roleplay for today's scene "${ctx.scene.title}" (${ctx.scene.setting}) as ${ctx.scene.tutorRole}. Open in character with a natural question inspired by "${ctx.scene.openingQuestion}"${ctx.difficulty === "stretched" ? `, adapted to B1 stretch using ${ctx.unit.b1Stretch.connectors.join(" / ")}` : ""} that invites today's target structure.`
+        : "celebrate finishing the drills and immediately ask one natural open conversation question that invites them to use today's target structure.";
       const nextStep = isLastDrill
-        ? "celebrate finishing the drills and immediately ask one natural open conversation question that invites them to use today's target structure."
+        ? lastDrillTransition
         : `give concise praise and immediately present Drill ${ctx.drillIndex + 1} of ${ctx.drillTotal} (${ctx.difficulty === "stretched" ? `escalated to B1 stretch using ${ctx.unit.b1Stretch.connectors.join(" / ")}` : `based on: "${nextSeed}"`}).`;
 
       return `CURRENT PHASE: SPOKEN DRILL ${ctx.drillIndex} OF ${ctx.drillTotal} (Attempt ${ctx.drillAttempts + 1} of 2)
@@ -96,24 +101,44 @@ Current drill prompt: "${currentSeed}"
     case "micro_drill": {
       const tip = ctx.pendingMicroDrill;
       const forceResume = ctx.drillAttempts >= 1;
+      const passResume = ctx.scene
+        ? `briefly affirm them and immediately step back into character as ${ctx.scene.tutorRole} in "${ctx.scene.title}" with one natural in-character follow-up question.`
+        : "briefly affirm them and seamlessly continue the conversation with one natural follow-up question.";
+      const retryForceResume = ctx.scene
+        ? `Give the clean phrasing once warmly and immediately step back into character as ${ctx.scene.tutorRole} in "${ctx.scene.title}" with an in-character follow-up so momentum stays high.`
+        : "Give the clean phrasing once warmly and immediately return to the conversation so momentum stays high.";
       return `CURRENT PHASE: SPOKEN MICRO-DRILL (Quick mid-conversation fix)
 Target fix: ${tip ? `"${tip.issue}" -> "${tip.fix}" (${tip.why})` : "repeat today's target structure cleanly"}
 - Start your response with EXACTLY one control tag:
   - [PASS] if they repeated or produced the corrected structure acceptably.
   - [RETRY] if they still missed it.
-- After [PASS]: briefly affirm them and seamlessly continue the conversation with one natural follow-up question.
+- After [PASS]: ${passResume}
 - After [RETRY]: ${
         forceResume
-          ? "Give the clean phrasing once warmly and immediately return to the conversation so momentum stays high."
+          ? retryForceResume
           : "Gently model the exact phrase once and ask them to try saying it back."
       }`;
     }
 
     case "conversation": {
       if (ctx.pendingMicroDrill) {
+        const stepOutNote = ctx.scene
+          ? `- Step out of character (${ctx.scene.tutorRole}) for ONE brief warm coach turn.`
+          : "";
         return `CURRENT PHASE: GUIDED CONVERSATION -> TRIGGER SPOKEN MICRO-DRILL NOW
+${stepOutNote}
 - The learner just made a major or repeated structural error: "${ctx.pendingMicroDrill.issue}" -> "${ctx.pendingMicroDrill.fix}" (${ctx.pendingMicroDrill.why}).
 - Briefly acknowledge what they meant, pause kindly for ONE quick spoken repetition ("Quick pause — try saying '${ctx.pendingMicroDrill.fix}'"), and wait for them to say it. Keep it under 30 words.`;
+      }
+      if (ctx.scene) {
+        return `CURRENT PHASE: GUIDED ROLEPLAY CONVERSATION
+Today's scene: "${ctx.scene.title}" — ${ctx.scene.setting}
+Your role: ${ctx.scene.tutorRole}
+Opening cue (if just entering the scene): "${ctx.scene.openingQuestion}"
+- Stay in light first-person roleplay as ${ctx.scene.tutorRole} inside this setting.
+- Keep turns crisp: 1 to 2 short spoken sentences plus one open in-character question that naturally elicits today's target structures${ctx.difficulty === "stretched" ? ` and B1 stretch connectors (${ctx.unit.b1Stretch.connectors.join(", ")})` : ""}.
+- Do NOT interrupt or correct minor vocabulary slips aloud (those appear silently on screen).
+- Only step out of character for a brief spoken pause if the learner makes a major structural breakdown on today's target pattern.`;
       }
       return `CURRENT PHASE: GUIDED NATURAL CONVERSATION
 - Have a real, engaging conversation while steering your questions so the learner naturally uses today's target structures.

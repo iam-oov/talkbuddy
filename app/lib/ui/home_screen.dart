@@ -485,13 +485,6 @@ class _TodayStop extends StatelessWidget {
   final HomeSnapshot home;
   final CurriculumUnit unit;
 
-  String? get _drillOfTheDay {
-    if (unit.drillSeeds.isEmpty) return null;
-    final now = DateTime.now();
-    final dayOfYear = now.difference(DateTime(now.year)).inDays;
-    return unit.drillSeeds[dayOfYear % unit.drillSeeds.length];
-  }
-
   String? get _focus {
     final task = home.activeTask;
     final forThisUnit = task?.unitId == null ? unit.id == home.recommendedUnit.id : task!.unitId == unit.id;
@@ -505,7 +498,9 @@ class _TodayStop extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final drill = _drillOfTheDay;
+    final scene = session.sceneFor(unit);
+    final isSwapping = session.swappingSceneUnitId == unit.id;
+    final still = MediaQuery.disableAnimationsOf(context);
     final focus = _focus;
     final tutor = session.selectedVoice?.shortLabel ?? 'your tutor';
     final recap = home.lastSession?.unitId == unit.id ? home.lastSession?.recapSummary : null;
@@ -548,17 +543,57 @@ class _TodayStop extends StatelessWidget {
                 ),
             ],
           ),
-          if (drill != null) ...[
+          if (scene != null) ...[
             const SizedBox(height: 16),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Icon(Icons.record_voice_over_rounded, size: 20, color: scheme.primary),
+                  child: Icon(Icons.theater_comedy_rounded, size: 20, color: scheme.primary),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text('“$drill”', style: theme.textTheme.bodyLarge)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Today's scene",
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        scene.title,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        scene.setting,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: const Key('swap-scene'),
+                  tooltip: 'Swap scene',
+                  onPressed: isSwapping ? null : () => session.swapScene(unit),
+                  icon: isSwapping && !still
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: scheme.primary),
+                        )
+                      : Icon(Icons.refresh_rounded, size: 18, color: scheme.onSurfaceVariant),
+                ),
               ],
             ),
           ],

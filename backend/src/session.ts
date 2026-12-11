@@ -1,3 +1,4 @@
+import type { DailyScene } from "./curriculum/a2-to-b1";
 import {
   DEFAULT_LEARNER_ID,
   type CurriculumUnitData,
@@ -102,6 +103,7 @@ export class Session {
 
   private sessionRecordId: string | null = null;
   private unit: CurriculumUnitData | null = null;
+  private scene: DailyScene | null = null;
   private activeTask: TaskRecord | null = null;
   private priorWeakPatterns: ErrorPatternRecord[] = [];
   private phase: SessionPhase = "conversation";
@@ -134,6 +136,7 @@ export class Session {
       repo?: TutorRepository;
       learnerId?: string;
       tts?: SpeechSynthesizer | null;
+      onSessionCompleted?: (info: { learnerId: string; unitId: string; scene: DailyScene | null }) => void;
     },
   ) {}
 
@@ -187,7 +190,7 @@ export class Session {
         break;
       }
       case "start_session":
-        void this.startStructuredSession(msg.unitId);
+        void this.startStructuredSession(msg.unitId, msg.scene);
         break;
       case "skip_to_chat":
         this.skipToConversation();
@@ -226,16 +229,18 @@ export class Session {
     return this.difficulty;
   }
 
-  async startStructuredSession(requestedUnitId?: string): Promise<void> {
+  async startStructuredSession(requestedUnitId?: string, requestedScene?: DailyScene): Promise<void> {
     if (!this.deps.repo || this.closed) return;
     const learnerId = this.deps.learnerId ?? DEFAULT_LEARNER_ID;
     const home = await this.deps.repo.getHome(learnerId);
     const chosen = (requestedUnitId ? await this.deps.repo.getUnit(requestedUnitId, learnerId) : null) ?? home.recommendedUnit;
-    const created = await this.deps.repo.createSession(chosen.id, learnerId);
+    const scene = requestedScene ?? chosen.todayScene ?? chosen.sceneSeeds[0] ?? null;
+    const created = await this.deps.repo.createSession(chosen.id, learnerId, scene);
     if (this.closed) return;
 
     this.sessionRecordId = created.id;
     this.unit = chosen;
+    this.scene = scene;
     this.activeTask = home.activeTask;
     this.priorWeakPatterns = home.weakPatterns;
     this.phase = "lesson";
@@ -305,6 +310,7 @@ export class Session {
       turnsCount: this.learnerTurns,
       reachedStretch: this.reachedStretch,
       priorWeakPatterns: this.priorWeakPatterns,
+      scene: this.scene,
       hintsUsed: this.assistedLearnerTurns.size,
     };
 
@@ -329,6 +335,7 @@ export class Session {
       wins: output.wins,
       focusNext: output.focus_next,
       transcript: [...this.history],
+      scene: this.scene,
       masteredUnit: output.mastered_unit,
       observedPatterns: output.observed_patterns.map((p) => ({
         category: p.category,
@@ -339,6 +346,8 @@ export class Session {
       resolvedCategories: output.resolved_categories,
       nextTask: output.next_task,
     });
+
+    this.deps.onSessionCompleted?.({ learnerId, unitId: this.unit.id, scene: this.scene });
 
     return {
       sessionId: completed.session.id,
@@ -355,6 +364,7 @@ export class Session {
       nextTask: completed.nextTask
         ? { title: completed.nextTask.title, description: completed.nextTask.description }
         : null,
+      scene: this.scene,
     };
   }
 
@@ -385,6 +395,7 @@ export class Session {
           }
         : {}),
       ...(this.phase === "micro_drill" && this.pendingMicroDrill ? { microDrillTip: this.pendingMicroDrill } : {}),
+      ...(this.scene ? { scene: this.scene } : {}),
     };
     this.deps.send({ type: "phase_update", state });
   }
@@ -401,6 +412,7 @@ export class Session {
       activeTask: this.activeTask,
       weakPatterns: this.priorWeakPatterns,
       pendingMicroDrill: this.pendingMicroDrill,
+      scene: this.scene,
     };
   }
 

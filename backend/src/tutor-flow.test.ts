@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import type { DailyScene } from "./curriculum/a2-to-b1";
 import { InMemoryTutorRepository } from "./db/memory-repository";
-import type { TutorPromptContext } from "./prompts";
+import { buildTutorSystemPrompt, type TutorPromptContext } from "./prompts";
 import type { Card, ServerMessage } from "./protocol";
 import { Session, type Coach, type Tutor } from "./session";
 import { ControlTagStripper } from "./tutor-control";
@@ -219,5 +220,111 @@ describe("Structured adaptive Tutor Session", () => {
     expect(home.learner.streakDays).toBe(1);
     expect(home.lastSession?.id).toBe(recap?.sessionId);
     expect(home.activeTask).not.toBeNull();
+  });
+
+  it("flows today's scene through Drill 3, roleplay conversation, micro-drill pause/resume, phase_update, and recap", async () => {
+    const sent: ServerMessage[] = [];
+    const seenPrompts: Array<{ phase: string; prompt: string; sceneTitle?: string }> = [];
+    const customScene: DailyScene = {
+      id: "scene-custom-42",
+      title: "Morning Bakery Counter",
+      setting: "You run into a friend while ordering coffee and pastries before work.",
+      tutorRole: "A cheerful friend at the bakery counter",
+      openingQuestion: "Hey! I usually skip breakfast, so what are you grabbing today?",
+    };
+
+    const replies = [
+      "Welcome! Today we practice Right Now vs. Routines. Drill one: tell me what you're working on.",
+      "[PASS] Nice work! Drill two: contrast your evening routine with tonight.",
+      "[PASS] Awesome! Drill three: tell me what a coworker is doing this week.",
+      "[PASS] You nailed all three drills! Hey! I usually skip breakfast, so what are you grabbing today?",
+      "Quick pause — try saying 'I am ordering a croissant.'",
+      "[PASS] Spot on! Anyway, are you heading straight to the office after this?",
+    ];
+    let replyIdx = 0;
+
+    const tutor: Tutor = {
+      reply: async (_history, onText, _signal, ctx) => {
+        if (ctx) {
+          seenPrompts.push({
+            phase: ctx.phase,
+            prompt: buildTutorSystemPrompt(ctx),
+            sceneTitle: ctx.scene?.title,
+          });
+        }
+        const text = replies[replyIdx++] ?? "Sounds great!";
+        onText(text);
+        return { text, refused: false };
+      },
+    };
+
+    const cards: Card[] = [fineCard(), fineCard(), fineCard(), majorCard(), fineCard()];
+    let cardIdx = 0;
+    const coach: Coach = { card: vi.fn(async () => cards[cardIdx++] ?? fineCard()) };
+    const repo = new InMemoryTutorRepository();
+    const onSessionCompleted = vi.fn();
+
+    const session = new Session({
+      send: (m) => sent.push(m),
+      tutor,
+      coach,
+      repo,
+      onSessionCompleted,
+    });
+    session.handleClient({ type: "start_session", scene: customScene });
+    await flush();
+
+    // Drills 1 -> 3 pass; Drill 3 prompt includes the roleplay transition cue for customScene
+    for (let i = 1; i <= 3; i++) {
+      session.handleClient({ type: "tts_done", turnId: i });
+      session.handleFinal({ text: "I am working on my English app right now.", lowWords: [] });
+      session.handleClient({ type: "send_now" });
+      await flush();
+    }
+
+    expect(session.currentPhase).toBe("conversation");
+    const drill3Prompt = seenPrompts[3];
+    expect(drill3Prompt.phase).toBe("drill");
+    expect(drill3Prompt.sceneTitle).toBe(customScene.title);
+    expect(drill3Prompt.prompt).toContain(customScene.tutorRole);
+    expect(drill3Prompt.prompt).toContain(customScene.openingQuestion);
+
+    const phaseUpdates = sent.filter((m): m is Extract<ServerMessage, { type: "phase_update" }> => m.type === "phase_update");
+    expect(phaseUpdates.at(-1)?.state.scene).toEqual(customScene);
+
+    // Conversation turn with major error triggers micro-drill on the following turn
+    session.handleClient({ type: "tts_done", turnId: 4 });
+    session.handleFinal({ text: "I am order a croissant.", lowWords: [] });
+    session.handleClient({ type: "send_now" });
+    await flush();
+
+    const roleplayPrompt = seenPrompts[4];
+    expect(roleplayPrompt.phase).toBe("conversation");
+    expect(roleplayPrompt.prompt).toContain(customScene.title);
+    expect(roleplayPrompt.prompt).toContain(customScene.tutorRole);
+
+    // Trigger spoken micro-drill pause out of character
+    session.handleClient({ type: "tts_done", turnId: 5 });
+    session.handleFinal({ text: "Yes, every morning.", lowWords: [] });
+    session.handleClient({ type: "send_now" });
+    await flush();
+    expect(session.currentPhase).toBe("micro_drill");
+    expect(seenPrompts[5].prompt).toContain("Step out of character");
+
+    // Passing micro-drill instructs tutor to step back into character
+    session.handleClient({ type: "tts_done", turnId: 6 });
+    session.handleFinal({ text: "I am ordering a croissant.", lowWords: [] });
+    session.handleClient({ type: "send_now" });
+    await flush();
+    expect(session.currentPhase).toBe("conversation");
+    expect(seenPrompts[6].phase).toBe("micro_drill");
+    expect(seenPrompts[6].prompt).toContain(`step back into character as ${customScene.tutorRole}`);
+
+    // Recap and completion callback include the practiced scene
+    const recap = await session.finishSession();
+    expect(recap?.scene).toEqual(customScene);
+    expect(onSessionCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({ scene: customScene }),
+    );
   });
 });

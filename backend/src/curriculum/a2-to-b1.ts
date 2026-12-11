@@ -10,6 +10,14 @@ export interface B1StretchGuide {
   stretchPrompt: string;
 }
 
+export interface DailyScene {
+  id: string;
+  title: string;
+  setting: string;
+  tutorRole: string;
+  openingQuestion: string;
+}
+
 export interface CurriculumUnitSeed {
   slug: string;
   orderIndex: number;
@@ -18,6 +26,7 @@ export interface CurriculumUnitSeed {
   summary: string;
   structures: GrammarStructure[];
   drillSeeds: string[];
+  sceneSeeds: DailyScene[];
   b1Stretch: B1StretchGuide;
 }
 
@@ -50,6 +59,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Tell me one project or skill you are working on right now using 'I'm + -ing'.",
       "Contrast what you usually do in the evening with what you are doing tonight.",
       "Describe something a friend or coworker is doing this week using 'is + -ing'.",
+    ],
+    sceneSeeds: [
+      {
+        id: "seed-1-coffee-line-catchup",
+        title: "Coffee Line Catch-Up",
+        setting: "You run into a friend waiting for morning coffee and catch up on your week.",
+        tutorRole: "A friendly coworker in the coffee line",
+        openingQuestion: "Hey! I usually only see you here on Fridays. What are you working on today?",
+      },
+      {
+        id: "seed-1-gym-lobby-chat",
+        title: "After-Work Gym Lobby",
+        setting: "You bump into a neighbor at the gym entrance right after work.",
+        tutorRole: "A chatty neighbor in workout gear",
+        openingQuestion: "Oh hey, you're here early! Do you usually train at night, or are you switching up your routine this week?",
+      },
+      {
+        id: "seed-1-remote-standup-checkin",
+        title: "Morning Desk Check-In",
+        setting: "You hop on a quick casual video chat with a teammate before the morning standup.",
+        tutorRole: "A relaxed teammate on a quick video call",
+        openingQuestion: "Morning! I'm still waking up with my tea. What are you focusing on this morning?",
+      },
     ],
     b1Stretch: {
       connectors: ["while", "even though", "these days"],
@@ -89,6 +121,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Tell me something you decided to change recently using 'decided to'.",
       "Say one skill you want to improve this month using 'want to'.",
     ],
+    sceneSeeds: [
+      {
+        id: "seed-2-espresso-machine-help",
+        title: "New Office Coffee Machine",
+        setting: "You and a coworker are standing in front of a confusing new office espresso machine.",
+        tutorRole: "A coworker trying to make a latte",
+        openingQuestion: "This new machine has way too many buttons. Do you know how to get a normal coffee out of it?",
+      },
+      {
+        id: "seed-2-weekend-diy-store",
+        title: "Hardware Store Aisle",
+        setting: "You are at a neighborhood hardware store picking up supplies for a small home fix.",
+        tutorRole: "A helpful hardware store clerk",
+        openingQuestion: "Hey there, welcome in! What are you trying to fix or build this weekend?",
+      },
+      {
+        id: "seed-2-cooking-class-partner",
+        title: "First Cooking Class",
+        setting: "You meet your kitchen partner before a casual weeknight cooking workshop starts.",
+        tutorRole: "A friendly classmate tying on an apron",
+        openingQuestion: "Nice to meet you! I'm trying to learn how to make fresh pasta without ruining it. What made you decide to sign up?",
+      },
+    ],
     b1Stretch: {
       connectors: ["in order to", "so that", "instead of"],
       upgrades: [
@@ -126,6 +181,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Tell me two things you did yesterday using past tense verbs.",
       "Say something that didn't go as planned recently using 'didn't + base verb'.",
       "Describe a quick problem you solved this week in two past-tense sentences.",
+    ],
+    sceneSeeds: [
+      {
+        id: "seed-3-monday-lunch-recap",
+        title: "Monday Lunch Recap",
+        setting: "You sit down for Monday lunch with a friend who wants to hear about your weekend.",
+        tutorRole: "A close friend sharing lunch with you",
+        openingQuestion: "Monday already! Tell me how your weekend went. Did everything go as planned?",
+      },
+      {
+        id: "seed-3-delayed-flight-gate",
+        title: "Airport Gate Story",
+        setting: "You chat with another traveler at the boarding gate after a hectic morning commute.",
+        tutorRole: "A fellow traveler waiting at the gate",
+        openingQuestion: "You look like you barely made it through security! What happened on your way here?",
+      },
+      {
+        id: "seed-3-phone-repair-counter",
+        title: "Tech Repair Counter",
+        setting: "You bring a stubborn gadget to a friendly neighborhood repair shop.",
+        tutorRole: "A calm repair shop technician",
+        openingQuestion: "Hey, let's take a look at it. What happened right before it stopped working?",
+      },
     ],
     b1Stretch: {
       connectors: ["as soon as", "after that", "before", "until"],
@@ -165,6 +243,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Ask a 'What do you...' or 'How do you...' question about habits.",
       "Ask a past 'Why did...' question about a choice someone made.",
     ],
+    sceneSeeds: [
+      {
+        id: "seed-4-new-neighborhood-cafe",
+        title: "New Neighborhood Cafe",
+        setting: "You just moved into a new neighborhood and ask a local barista for local tips.",
+        tutorRole: "A friendly neighborhood barista",
+        openingQuestion: "Welcome to the neighborhood! I know almost every spot around here, so what do you want to ask me about?",
+      },
+      {
+        id: "seed-4-apartment-viewing",
+        title: "Quick Apartment Tour",
+        setting: "You are touring a sunny apartment and asking the current tenant what living there is really like.",
+        tutorRole: "The outgoing apartment tenant",
+        openingQuestion: "Take a look around! I've lived here two years, so feel free to ask me anything about the building or the street.",
+      },
+      {
+        id: "seed-4-new-teammate-onboarding",
+        title: "First Day Team Chat",
+        setting: "You are grabbing coffee with a senior teammate who joined a big project before you.",
+        tutorRole: "An approachable teammate on your first week",
+        openingQuestion: "Glad you're on the team! Everything can look messy at first, so what questions do you have for me?",
+      },
+    ],
     b1Stretch: {
       connectors: ["I wonder if", "Could you tell me", "Do you know why"],
       upgrades: [
@@ -202,6 +303,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Tell me one concrete plan for this week using 'I'm going to'.",
       "Make a quick promise or spontaneous decision using 'I'll'.",
       "Make a prediction about a project or goal using 'I think it will'.",
+    ],
+    sceneSeeds: [
+      {
+        id: "seed-5-friday-trip-planning",
+        title: "Friday Road Trip Plan",
+        setting: "You and a friend are finalizing plans for a Saturday day trip while checking the weather.",
+        tutorRole: "A friend planning a weekend day trip",
+        openingQuestion: "The forecast says it might get chilly by the coast. What are you going to pack, and who's driving?",
+      },
+      {
+        id: "seed-5-dinner-party-prep",
+        title: "Hosting Dinner Tonight",
+        setting: "Friends are coming over in two hours and you are dividing up last-minute kitchen tasks.",
+        tutorRole: "A friend helping you prep dinner",
+        openingQuestion: "I'm on my way to the store right now. What are you going to cook, and what should I grab for you?",
+      },
+      {
+        id: "seed-5-holiday-time-off",
+        title: "Long Weekend Plans",
+        setting: "It is Thursday afternoon and you are chatting with a coworker about the upcoming long weekend.",
+        tutorRole: "A coworker excited for the long weekend",
+        openingQuestion: "Three days off! I'm going to sleep in on Saturday. What are you going to do with the extra day?",
+      },
     ],
     b1Stretch: {
       connectors: ["as long as", "unless", "once"],
@@ -241,6 +365,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Say how long you have done a hobby or job using 'for' or 'since'.",
       "Mention something you haven't tried yet but want to try.",
     ],
+    sceneSeeds: [
+      {
+        id: "seed-6-street-food-market",
+        title: "Night Food Market",
+        setting: "You and a friend are exploring a lively street food market full of stalls you have never tried.",
+        tutorRole: "An adventurous foodie friend",
+        openingQuestion: "This place smells amazing! Have you ever tried spicy mango tacos, or should we find something else first?",
+      },
+      {
+        id: "seed-6-coworking-mixer",
+        title: "Coworking Lounge Chat",
+        setting: "You strike up a conversation with someone over coffee at a shared workspace.",
+        tutorRole: "A designer working from the same lounge",
+        openingQuestion: "Hey, I think I've seen you here before. How long have you been working out of this space?",
+      },
+      {
+        id: "seed-6-pre-trip-checklist",
+        title: "Packing Before a Flight",
+        setting: "You are chatting with a travel buddy the night before an international trip to check your list.",
+        tutorRole: "Your organized travel buddy on a call",
+        openingQuestion: "Okay, final check before tomorrow morning! Have you already checked in online, or is there still stuff left to pack?",
+      },
+    ],
     b1Stretch: {
       connectors: ["recently", "even though", "which made me"],
       upgrades: [
@@ -278,6 +425,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Give a piece of practical advice to a beginner using 'should'.",
       "Suggest two possible weekend options using 'could' or 'might'.",
       "Say one thing you don't have to do anymore thanks to a habit or tool.",
+    ],
+    sceneSeeds: [
+      {
+        id: "seed-7-rainy-saturday-options",
+        title: "Rainy Saturday Plan B",
+        setting: "Heavy rain just ruined your outdoor hike with a friend, and you are picking a backup plan.",
+        tutorRole: "A friend staring out at the rain",
+        openingQuestion: "Well, the trail is going to be pure mud now. What could we do indoors instead today?",
+      },
+      {
+        id: "seed-7-buying-a-laptop",
+        title: "Picking a New Laptop",
+        setting: "A friend asks for your advice before buying a laptop for remote work and travel.",
+        tutorRole: "A friend overwhelmed by laptop specs",
+        openingQuestion: "I'm stuck between a light laptop and a faster heavy one. What should I look for first?",
+      },
+      {
+        id: "seed-7-busy-week-burnout",
+        title: "Clearing a Packed Week",
+        setting: "A friend calls you stressed about juggling too many errands and meetings this week.",
+        tutorRole: "An overwhelmed friend asking for advice",
+        openingQuestion: "My calendar is completely packed until Friday. What do you think I should drop or move first?",
+      },
     ],
     b1Stretch: {
       connectors: ["on the other hand", "whereas", "otherwise"],
@@ -317,6 +487,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Describe a habit using 'before + -ing' or 'after + -ing'.",
       "Say something you want to do 'without + -ing'.",
     ],
+    sceneSeeds: [
+      {
+        id: "seed-8-morning-routine-swap",
+        title: "Morning Routine Swap",
+        setting: "You and a friend are trading tips on how to start the morning without checking your phone.",
+        tutorRole: "A friend trying to fix their mornings",
+        openingQuestion: "I keep scrolling in bed before getting up. What do you usually do right after waking up?",
+      },
+      {
+        id: "seed-8-podcast-commute",
+        title: "Train Ride Hobby Chat",
+        setting: "You sit next to a friend on the train and talk about how you unwind after long days.",
+        tutorRole: "A friend sharing the evening commute",
+        openingQuestion: "I'm so glad the workday is over. What do you actually enjoy doing to switch off in the evening?",
+      },
+      {
+        id: "seed-8-grocery-meal-prep",
+        title: "Sunday Grocery Run",
+        setting: "You run into a friend in the produce aisle while shopping for the week.",
+        tutorRole: "A friend pushing a half-full cart",
+        openingQuestion: "Hey! I'm trying to eat better without spending two hours cooking every night. Any tricks you use?",
+      },
+    ],
     b1Stretch: {
       connectors: ["instead of", "by + -ing", "despite"],
       upgrades: [
@@ -354,6 +547,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Compare two tools or routines using 'much ... than'.",
       "Make a comparison using 'isn't as ... as'.",
       "State a preference using 'I'd rather ... than ...'.",
+    ],
+    sceneSeeds: [
+      {
+        id: "seed-9-remote-vs-office",
+        title: "Office vs. Working Home",
+        setting: "You and a colleague are comparing working from home versus commuting into the office.",
+        tutorRole: "A coworker debating hybrid schedules",
+        openingQuestion: "Our team is voting on office days next month. Do you prefer working from home, or is the office better for focus?",
+      },
+      {
+        id: "seed-9-picking-dinner-spot",
+        title: "Picking a Dinner Spot",
+        setting: "You and a friend are choosing between a quiet neighborhood bistro and a bustling taco place.",
+        tutorRole: "A hungry friend checking restaurant reviews",
+        openingQuestion: "Both places look good, though the bistro is pricier. Which kind of vibe would you rather go for tonight?",
+      },
+      {
+        id: "seed-9-train-vs-flying",
+        title: "Train vs. Short Flight",
+        setting: "You are booking a short weekend trip with a friend and comparing taking the train versus flying.",
+        tutorRole: "A friend comparing ticket tabs",
+        openingQuestion: "The flight is shorter on paper, though the airport takes forever. Which option feels less stressful to you?",
+      },
     ],
     b1Stretch: {
       connectors: ["compared to", "whereas", "the more ... the more"],
@@ -393,6 +609,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Answer a hypothetical using 'If I had ..., I would ...'.",
       "Describe what you would change about your daily routine if you could.",
     ],
+    sceneSeeds: [
+      {
+        id: "seed-10-surprise-month-off",
+        title: "Surprise Paid Month Off",
+        setting: "Over Friday coffee, a friend asks what you would do if work gave you a surprise paid month off.",
+        tutorRole: "A daydreaming friend at a cafe table",
+        openingQuestion: "Imagine our boss walked in and gave us a paid month off starting Monday. Where would you go first?",
+      },
+      {
+        id: "seed-10-outdoor-concert-weather",
+        title: "Outdoor Concert Backup",
+        setting: "You and a friend have tickets to an outdoor evening show and clouds are rolling in.",
+        tutorRole: "A friend checking the radar map",
+        openingQuestion: "Those clouds look pretty dark. If it starts pouring before the doors open, what should we do?",
+      },
+      {
+        id: "seed-10-side-project-launch",
+        title: "Launching a Side Idea",
+        setting: "You are brainstorming a small weekend app or side business over lunch with a friend.",
+        tutorRole: "An encouraging friend bouncing ideas",
+        openingQuestion: "If your side project actually took off this year, how would you handle it alongside your day job?",
+      },
+    ],
     b1Stretch: {
       connectors: ["even if", "unless", "as long as"],
       upgrades: [
@@ -431,6 +670,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Give an opinion on work or learning starting with 'In my experience...'.",
       "Explain a decision using 'The main reason is that...'.",
     ],
+    sceneSeeds: [
+      {
+        id: "seed-11-ai-tools-coffee-debate",
+        title: "AI Tools at Work",
+        setting: "You and a friend are debating whether AI tools make daily work easier or noisier.",
+        tutorRole: "A curious friend over afternoon coffee",
+        openingQuestion: "Everyone swears AI saves hours every day, though I'm not completely convinced. What's your honest take?",
+      },
+      {
+        id: "seed-11-four-day-workweek",
+        title: "Four-Day Workweek Chat",
+        setting: "At a team lunch, everyone is sharing opinions on switching to a four-day workweek.",
+        tutorRole: "A thoughtful teammate at lunch",
+        openingQuestion: "I'd love Fridays off, although cramming forty hours into four days sounds rough. Do you think it actually works?",
+      },
+      {
+        id: "seed-11-city-vs-small-town",
+        title: "Big City vs. Quiet Town",
+        setting: "A friend is thinking about leaving the big city for a quieter coastal town and wants your view.",
+        tutorRole: "A friend weighing a big move",
+        openingQuestion: "I love the energy of the city, although the rent is getting wild. In your experience, is moving somewhere quieter worth it?",
+      },
+    ],
     b1Stretch: {
       connectors: ["despite the fact that", "on the one hand", "that's why"],
       upgrades: [
@@ -468,6 +730,29 @@ export const A2_TO_B1_CURRICULUM: CurriculumUnitSeed[] = [
       "Describe an app or gadget you use every day using 'that'.",
       "Describe a type of coworker or friend you appreciate using 'who'.",
       "Emphasize something you enjoy or dislike using 'What I like/hate most is...'.",
+    ],
+    sceneSeeds: [
+      {
+        id: "seed-12-lost-item-desk",
+        title: "Hotel Lost and Found",
+        setting: "You forgot an everyday item in a hotel lounge and describe it clearly to the front desk.",
+        tutorRole: "A polite hotel front-desk clerk",
+        openingQuestion: "Of course, I'd be happy to check the lost and found box. Can you describe the item you left behind?",
+      },
+      {
+        id: "seed-12-recommending-local-spot",
+        title: "Recommending a Local Spot",
+        setting: "An out-of-town visitor asks you for a favorite spot in your city to eat or relax.",
+        tutorRole: "A visitor holding a city map",
+        openingQuestion: "I only have one evening in town and want to skip the tourist traps. Is there a place where locals actually go?",
+      },
+      {
+        id: "seed-12-explaining-favorite-app",
+        title: "Showing a Useful App",
+        setting: "A friend notices a handy tool on your phone and asks what it does without technical jargon.",
+        tutorRole: "A non-technical friend peeking over coffee",
+        openingQuestion: "Wait, what was that app you just opened? Tell me what it does in plain English.",
+      },
     ],
     b1Stretch: {
       connectors: ["which means", "whose", "the reason why"],
