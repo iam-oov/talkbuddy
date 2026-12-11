@@ -164,13 +164,26 @@ Fields:
 - structure_notes: at most 2 concise items ({ issue, fix, why }).
 - pronunciation: null unless low-score words exist and one is genuinely worth a simple respelling tip (no IPA).`;
 
+export const HINTS_SYSTEM = `You generate brief, silent spoken-English response hints for a native Spanish speaker moving from A2 to B1 during a live voice call.
+
+Return JSON with a "hints" array tailored directly to what the tutor just said and today's target grammar structures.
+
+Rules:
+- Plain spoken English only: no markdown, bullet points, quotes, emoji, or parentheses.
+- Match the learner's upcoming turn naturally so they can immediately say it out loud.
+- When difficulty is "base": return exactly 2 items in this order:
+  1. { "kind": "full", "text": "..." } — one short, natural complete model sentence (6 to 14 words) using today's target structure.
+  2. { "kind": "starter", "text": "..." } — one adaptable sentence starter (3 to 7 words) using today's target structure and ending with "…".
+- When difficulty is "stretched": return exactly 1 item:
+  1. { "kind": "starter", "text": "..." } — one adaptable B1 sentence starter ending with "…" that weaves in one of the unit's B1 stretch connectors. Never return a full completed sentence when difficulty is "stretched".`;
+
 export const SUMMARIZER_SYSTEM = `You are an English tutor summarizing a completed voice-call lesson for a native Spanish speaker progressing from A2 to B1.
 
 Given the lesson unit, drill count, whether they reached B1 stretch difficulty, coach notes, and conversation transcript, return a concise JSON recap:
 - summary: 2 short encouraging sentences describing what they practiced and how they did.
 - wins: 1 to 3 concrete things the learner did well (short bullet strings).
 - focus_next: 1 to 2 specific areas to keep polishing (short strings).
-- mastered_unit: true if the learner completed the drills (or demonstrated clear command in conversation) without repeated major errors on the unit's core structures; false if they should reinforce this unit again.
+- mastered_unit: true if the learner completed the drills (or demonstrated clear command in conversation) without repeated major errors on the unit's core structures; false if they should reinforce this unit again or if more than half of the learner's turns relied on hints (hintsUsed > turnsCount / 2).
 - observed_patterns: list of recurring structural errors noticed in this session ({ category, label, unit_slug, example }). Empty array if none.
 - resolved_categories: list of previously weak pattern categories the learner used accurately today. Empty array if none.
 - next_task: one concrete, actionable micro-task for the next 5-minute call ({ title, description }).`;

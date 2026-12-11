@@ -425,6 +425,44 @@ class LivePhaseState {
   bool get isStretched => difficulty == 'stretched';
 }
 
+class TurnHintItem {
+  const TurnHintItem({required this.kind, required this.text});
+
+  factory TurnHintItem.fromJson(Map<String, dynamic> json) => TurnHintItem(
+        kind: json['kind'] as String,
+        text: json['text'] as String,
+      );
+
+  final String kind;
+  final String text;
+
+  bool get isFull => kind == 'full';
+  bool get isStarter => kind == 'starter';
+}
+
+class TurnHints {
+  const TurnHints({
+    required this.turnId,
+    required this.difficulty,
+    required this.hints,
+  });
+
+  factory TurnHints.fromJson(Map<String, dynamic> json) => TurnHints(
+        turnId: json['turnId'] as int,
+        difficulty: (json['difficulty'] as String?) ?? 'base',
+        hints: [
+          for (final item in (json['hints'] as List<dynamic>? ?? const []))
+            TurnHintItem.fromJson(item as Map<String, dynamic>),
+        ],
+      );
+
+  final int turnId;
+  final String difficulty;
+  final List<TurnHintItem> hints;
+
+  bool get isStretched => difficulty == 'stretched';
+}
+
 class SessionRecap {
   const SessionRecap({
     required this.sessionId,

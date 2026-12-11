@@ -8,6 +8,7 @@ import { createCoach } from "./coach";
 import type { DailyScene } from "./curriculum/a2-to-b1";
 import { createRepository } from "./db";
 import { utcDayKey, type CurriculumUnitData } from "./db/repository";
+import { createHintGenerator } from "./hints";
 import { createModel, DEFAULT_MODEL_ID, listModels } from "./llm/catalog";
 import type { LanguageModel } from "./llm/language-model";
 import { encodeAudioFrame, parseClientMessage, type ServerMessage } from "./protocol";
@@ -37,6 +38,7 @@ const agentsFor = (model: LanguageModel) => ({
   tutor: createTutor(model),
   coach: createCoach(model),
   summarizer: createSummarizer(model),
+  hints: createHintGenerator(model),
 });
 
 const initialVoiceId = () => defaultVoiceId();

@@ -27,10 +27,17 @@ Map<String, String> get _authHeaders => backendToken.isEmpty ? {} : {'Authorizat
 Uri _httpUri(String path) => Uri.parse(backendUrl.replaceFirst('ws', 'http')).replace(path: path);
 
 class SessionController extends ChangeNotifier {
-  SessionController({this.tokenProvider, this.sceneSwapper});
+  SessionController({
+    this.tokenProvider,
+    this.sceneSwapper,
+    this.hintSilenceDuration = const Duration(seconds: 7),
+  });
 
   final Future<String?> Function()? tokenProvider;
   final Future<DailyScene?> Function(String unitId, String? currentTitle)? sceneSwapper;
+  final Duration hintSilenceDuration;
+  @visibleForTesting
+  void Function(Map<String, Object>)? debugOnSend;
   final MicStream _mic = MicStream();
   final Speaker _speaker = Speaker();
   WebSocketChannel? _channel;
@@ -39,6 +46,8 @@ class SessionController extends ChangeNotifier {
   final Set<int> _cutTurns = {};
   final Set<int> _finishedTurns = {};
   int? _speakingTurnId;
+  Timer? _hintSilenceTimer;
+  int? _hintUsedSentTurnId;
 
   final List<Turn> turns = [];
   SessionState state = SessionState.offline;
@@ -61,6 +70,8 @@ class SessionController extends ChangeNotifier {
   String? swappingSceneUnitId;
 
   LivePhaseState? livePhase;
+  TurnHints? currentHints;
+  bool hintRevealed = false;
   SessionRecap? lastRecap;
   bool endingCall = false;
   bool showSubtitles = true;
@@ -271,6 +282,7 @@ class SessionController extends ChangeNotifier {
     lastRecap = null;
     endingCall = false;
     livePhase = null;
+    _clearHints();
     turns.clear();
     _cutTurns.clear();
     _finishedTurns.clear();
@@ -305,6 +317,7 @@ class SessionController extends ChangeNotifier {
   Future<void> hangUp() async {
     error = null;
     partial = '';
+    _clearHints();
     final learnerTurnCount = turns.where((t) => t.isUser).length;
     if (_channel != null && learnerTurnCount >= 2) {
       endingCall = true;
@@ -331,7 +344,32 @@ class SessionController extends ChangeNotifier {
     unawaited(loadDashboard());
   }
 
-  void skipToChat() => _send({'type': 'skip_to_chat'});
+  void skipToChat() {
+    _clearHints();
+    _send({'type': 'skip_to_chat'});
+    notifyListeners();
+  }
+
+  void revealHint() {
+    final hints = currentHints;
+    if (hints == null || hints.hints.isEmpty) return;
+    _cancelHintSilenceTimer();
+    final wasRevealed = hintRevealed;
+    hintRevealed = true;
+    if (_hintUsedSentTurnId != hints.turnId) {
+      _hintUsedSentTurnId = hints.turnId;
+      _send({'type': 'hint_used', 'turnId': hints.turnId});
+    }
+    if (!wasRevealed) {
+      notifyListeners();
+    }
+  }
+
+  @visibleForTesting
+  Future<void> handleServerMessage(Map<String, dynamic> msg) => _handleJsonMessage(msg);
+
+  @visibleForTesting
+  void setStateForTest(SessionState next) => _setState(next);
 
   void sendNow() => _send({'type': 'send_now'});
 
@@ -353,6 +391,10 @@ class SessionController extends ChangeNotifier {
     }
     if (raw is! String) return;
     final msg = jsonDecode(raw) as Map<String, dynamic>;
+    await _handleJsonMessage(msg);
+  }
+
+  Future<void> _handleJsonMessage(Map<String, dynamic> msg) async {
     switch (msg['type']) {
       case 'ready':
         _applyModels(msg['models'] as List<dynamic>);
@@ -377,6 +419,20 @@ class SessionController extends ChangeNotifier {
         _setState(SessionState.thinking);
       case 'phase_update':
         livePhase = LivePhaseState.fromJson(msg['state'] as Map<String, dynamic>);
+        if (livePhase!.phase == 'micro_drill' || livePhase!.phase == 'lesson') {
+          _clearHints();
+        } else {
+          _syncHintSilenceTimer();
+        }
+        notifyListeners();
+      case 'turn_hints':
+        final incoming = TurnHints.fromJson(msg);
+        if (incoming.hints.isEmpty) return;
+        _cancelHintSilenceTimer();
+        currentHints = incoming;
+        hintRevealed = false;
+        _hintUsedSentTurnId = null;
+        _syncHintSilenceTimer();
         notifyListeners();
       case 'session_recap':
         final recap = SessionRecap.fromJson(msg['recap'] as Map<String, dynamic>);
@@ -387,9 +443,13 @@ class SessionController extends ChangeNotifier {
         notifyListeners();
       case 'partial':
         partial = msg['text'] as String;
+        if (partial.trim().isNotEmpty) {
+          _cancelHintSilenceTimer();
+        }
         _setState(_speakingTurnId == null ? SessionState.listening : state);
       case 'user_turn':
         partial = '';
+        _clearHints();
         turns.add(Turn(turnId: msg['turnId'] as int, isUser: true, text: msg['text'] as String));
         _setState(SessionState.thinking);
       case 'reply_delta':
@@ -397,6 +457,7 @@ class SessionController extends ChangeNotifier {
         if (_cutTurns.contains(turnId)) return;
         if (_speakingTurnId != turnId) {
           _speakingTurnId = turnId;
+          _clearHints();
           _speaker.startReply(serverAudio: voiceId != 'device');
           turns.add(Turn(turnId: turnId, isUser: false));
         }
@@ -449,6 +510,9 @@ class SessionController extends ChangeNotifier {
 
   Future<void> _onInterrupt(int turnId) async {
     _cutTurns.add(turnId);
+    if (currentHints?.turnId == turnId) {
+      _clearHints();
+    }
     final index = turns.indexWhere((t) => !t.isUser && t.turnId == turnId);
     if (_finishedTurns.contains(turnId)) {
       final spoken = index >= 0 ? turns[index].text : '';
@@ -480,10 +544,66 @@ class SessionController extends ChangeNotifier {
     _setState(SessionState.listening);
   }
 
-  void _send(Map<String, Object> msg) => _channel?.sink.add(jsonEncode(msg));
+  bool get _isHintPhaseEligible {
+    final phase = livePhase?.phase;
+    return phase == 'drill' || phase == 'conversation';
+  }
+
+  bool get _isStretchedHintMode => (livePhase?.isStretched ?? false) || (currentHints?.isStretched ?? false);
+
+  void _cancelHintSilenceTimer() {
+    _hintSilenceTimer?.cancel();
+    _hintSilenceTimer = null;
+  }
+
+  void _clearHints() {
+    _cancelHintSilenceTimer();
+    currentHints = null;
+    hintRevealed = false;
+    _hintUsedSentTurnId = null;
+  }
+
+  void _syncHintSilenceTimer() {
+    final hints = currentHints;
+    final shouldWait =
+        !endingCall &&
+        state == SessionState.listening &&
+        partial.trim().isEmpty &&
+        _isHintPhaseEligible &&
+        !_isStretchedHintMode &&
+        hints != null &&
+        hints.hints.isNotEmpty &&
+        !hintRevealed;
+
+    if (!shouldWait) {
+      _cancelHintSilenceTimer();
+      return;
+    }
+
+    if (_hintSilenceTimer != null) return;
+    _hintSilenceTimer = Timer(hintSilenceDuration, () {
+      _hintSilenceTimer = null;
+      if (!endingCall &&
+          state == SessionState.listening &&
+          partial.trim().isEmpty &&
+          _isHintPhaseEligible &&
+          !_isStretchedHintMode &&
+          currentHints != null &&
+          currentHints!.hints.isNotEmpty &&
+          !hintRevealed) {
+        revealHint();
+      }
+    });
+  }
+
+  void _send(Map<String, Object> msg) {
+    debugOnSend?.call(msg);
+    _channel?.sink.add(jsonEncode(msg));
+  }
 
   void _setState(SessionState next) {
     state = next;
+    _syncHintSilenceTimer();
     notifyListeners();
   }
 
@@ -495,6 +615,7 @@ class SessionController extends ChangeNotifier {
   }
 
   Future<void> _teardown() async {
+    _clearHints();
     await _micSubscription?.cancel();
     _micSubscription = null;
     await _mic.stop();
@@ -508,6 +629,7 @@ class SessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _cancelHintSilenceTimer();
     _teardown();
     _mic.dispose();
     super.dispose();
