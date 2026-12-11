@@ -386,4 +386,117 @@ void main() {
     expect(await s3.freshGoogleIdToken(), isNull);
     expect(id3.silentCalls, 1);
   });
+
+  testWidgets('Incoming call with autoStart=false shows Answer/Decline ringing UI and only connects when answered', (tester) async {
+    final loginHttp = MockClient((request) async {
+      return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+    });
+    final session = BrainSession(client: CerebroClient(httpClient: loginHttp), identity: _FakeIdentity());
+    await tester.runAsync(session.signIn);
+
+    var answered = 0;
+    var declined = 0;
+    var wsOpens = 0;
+    final fakeChannel = _FakeWebSocketChannel();
+    final controller = BrainCallController(
+      session: session,
+      incomingCallId: 'call-ring-1',
+      initialReason: 'Version 4 is ready to test',
+      mic: _FakeMic(),
+      speaker: _FakeSpeaker(),
+      wsConnector: (uri, headers) {
+        wsOpens++;
+        return fakeChannel;
+      },
+    );
+
+    // Regression: fullScreenIntent launches ringing screen without auto-answering or opening WebSocket
+    await tester.pumpWidget(MaterialApp(
+      home: BrainCallScreen(
+        incomingCallId: 'call-ring-1',
+        initialReason: 'Version 4 is ready to test',
+        controller: controller,
+        autoStart: false,
+        onAnswer: () => answered++,
+        onDecline: () => declined++,
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.text('Incoming Cerebro Call'), findsOneWidget);
+    expect(find.byKey(const Key('brain-call-answer')), findsOneWidget);
+    expect(find.byKey(const Key('brain-call-decline')), findsOneWidget);
+    expect(wsOpens, 0);
+    expect(answered, 0);
+
+    // Tapping Answer stops ringer via callback and connects to Cerebro
+    await tester.tap(find.byKey(const Key('brain-call-answer')));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+
+    expect(answered, 1);
+    expect(declined, 0);
+    expect(wsOpens, 1);
+    expect(find.byKey(const Key('brain-call-answer')), findsNothing);
+
+    await tester.runAsync(controller.hangUp);
+    controller.dispose();
+  });
+
+  testWidgets('Declining a ringing incoming call invokes onDecline without connecting', (tester) async {
+    final loginHttp = MockClient((request) async {
+      return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+    });
+    final session = BrainSession(client: CerebroClient(httpClient: loginHttp), identity: _FakeIdentity());
+    await tester.runAsync(session.signIn);
+
+    var declined = 0;
+    var wsOpens = 0;
+    final controller = BrainCallController(
+      session: session,
+      incomingCallId: 'call-ring-2',
+      initialReason: 'Build failed',
+      mic: _FakeMic(),
+      speaker: _FakeSpeaker(),
+      wsConnector: (uri, headers) {
+        wsOpens++;
+        return _FakeWebSocketChannel();
+      },
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => ElevatedButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BrainCallScreen(
+                  incomingCallId: 'call-ring-2',
+                  initialReason: 'Build failed',
+                  controller: controller,
+                  autoStart: false,
+                  onDecline: () => declined++,
+                ),
+              ),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.byKey(const Key('brain-call-decline')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('brain-call-decline')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(declined, 1);
+    expect(wsOpens, 0);
+    expect(find.text('Open'), findsOneWidget);
+    controller.dispose();
+  });
 }

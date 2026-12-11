@@ -11,12 +11,18 @@ class BrainCallScreen extends StatefulWidget {
     this.initialReason,
     this.controller,
     this.autoStart = true,
+    this.onReadyToAnswer,
+    this.onAnswer,
+    this.onDecline,
   });
 
   final String? incomingCallId;
   final String? initialReason;
   final BrainCallController? controller;
   final bool autoStart;
+  final void Function(VoidCallback answer)? onReadyToAnswer;
+  final VoidCallback? onAnswer;
+  final VoidCallback? onDecline;
 
   @override
   State<BrainCallScreen> createState() => _BrainCallScreenState();
@@ -25,6 +31,7 @@ class BrainCallScreen extends StatefulWidget {
 class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProviderStateMixin {
   BrainCallController? _controller;
   bool _ownsController = false;
+  bool _resolvedIncoming = false;
   final ScrollController _scroll = ScrollController();
   int _seenCount = 0;
   String _seenLastText = '';
@@ -50,13 +57,35 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
     }
     _controller!.addListener(_onControllerChanged);
     if (widget.autoStart) {
+      _resolvedIncoming = true;
       _controller!.start();
+    } else if (widget.incomingCallId != null) {
+      widget.onReadyToAnswer?.call(_answerIncoming);
     }
+  }
+
+  void _answerIncoming() {
+    if (_resolvedIncoming) return;
+    _resolvedIncoming = true;
+    widget.onAnswer?.call();
+    _controller?.start();
+  }
+
+  void _declineIncoming() {
+    if (!_resolvedIncoming) {
+      _resolvedIncoming = true;
+      widget.onDecline?.call();
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
   void dispose() {
     _controller?.removeListener(_onControllerChanged);
+    if (widget.incomingCallId != null && !_resolvedIncoming) {
+      _resolvedIncoming = true;
+      widget.onDecline?.call();
+    }
     _pulse.dispose();
     _scroll.dispose();
     if (_ownsController) {
@@ -88,6 +117,10 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
   }
 
   Future<void> _openTextMailbox() async {
+    if (widget.incomingCallId != null && !_resolvedIncoming) {
+      _resolvedIncoming = true;
+      widget.onDecline?.call();
+    }
     await _controller?.hangUp();
     if (!mounted) return;
     await Navigator.of(context).pushReplacement(
@@ -112,18 +145,21 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
       builder: (context, _) {
         final isLive = controller.status == BrainCallStatus.active;
         final isConnecting = controller.status == BrainCallStatus.connecting;
+        final isRinging = widget.incomingCallId != null && !_resolvedIncoming && controller.status == BrainCallStatus.idle;
 
-        final statusLabel = switch (controller.status) {
-          BrainCallStatus.connecting => 'Connecting to Cerebro…',
-          BrainCallStatus.active => controller.muted
-              ? 'Muted · ${_formatDuration(controller.elapsed)}'
-              : controller.agentSpeaking
-                  ? 'Cerebro speaking · ${_formatDuration(controller.elapsed)}'
-                  : 'Listening · ${_formatDuration(controller.elapsed)}',
-          BrainCallStatus.ended => 'Call ended',
-          BrainCallStatus.error => 'Call unavailable',
-          BrainCallStatus.idle => 'Ready to call Cerebro',
-        };
+        final statusLabel = isRinging
+            ? 'Incoming Cerebro Call'
+            : switch (controller.status) {
+                BrainCallStatus.connecting => 'Connecting to Cerebro…',
+                BrainCallStatus.active => controller.muted
+                    ? 'Muted · ${_formatDuration(controller.elapsed)}'
+                    : controller.agentSpeaking
+                        ? 'Cerebro speaking · ${_formatDuration(controller.elapsed)}'
+                        : 'Listening · ${_formatDuration(controller.elapsed)}',
+                BrainCallStatus.ended => 'Call ended',
+                BrainCallStatus.error => 'Call unavailable',
+                BrainCallStatus.idle => 'Ready to call Cerebro',
+              };
 
         return Scaffold(
           appBar: AppBar(
@@ -144,14 +180,16 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
                 AnimatedBuilder(
                   animation: _pulse,
                   builder: (context, _) {
-                    final scale = (isLive || isConnecting) ? 0.94 + (_pulse.value * 0.12) : 1.0;
+                    final scale = (isRinging || isLive || isConnecting) ? 0.94 + (_pulse.value * 0.12) : 1.0;
                     final orbColor = controller.status == BrainCallStatus.error
                         ? scheme.error
-                        : controller.agentSpeaking
-                            ? scheme.primary
-                            : isLive
-                                ? scheme.tertiary
-                                : scheme.outline;
+                        : isRinging
+                            ? Colors.green.shade600
+                            : controller.agentSpeaking
+                                ? scheme.primary
+                                : isLive
+                                    ? scheme.tertiary
+                                    : scheme.outline;
                     return Transform.scale(
                       scale: scale,
                       child: Container(
@@ -223,7 +261,9 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 28),
                             child: Text(
-                              'Speak naturally to suggest features, report bugs, or check your latest APK build.',
+                              isRinging
+                                  ? 'Tap Answer to connect with Cerebro and hear the update.'
+                                  : 'Speak naturally to suggest features, report bugs, or check your latest APK build.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                             ),
@@ -278,48 +318,90 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      IconButton.filledTonal(
-                        key: const Key('brain-call-mute'),
-                        onPressed: isLive ? controller.toggleMute : null,
-                        iconSize: 26,
-                        padding: const EdgeInsets.all(16),
-                        icon: Icon(controller.muted ? Icons.mic_off_rounded : Icons.mic_rounded),
-                      ),
-                      if (isLive || isConnecting)
-                        IconButton.filled(
-                          key: const Key('brain-call-hangup'),
-                          style: IconButton.styleFrom(
-                            backgroundColor: scheme.error,
-                            foregroundColor: scheme.onError,
-                          ),
-                          onPressed: () async {
-                            await controller.hangUp();
-                            if (context.mounted) Navigator.of(context).pop();
-                          },
-                          iconSize: 30,
-                          padding: const EdgeInsets.all(20),
-                          icon: const Icon(Icons.call_end_rounded),
+                  child: isRinging
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton.filled(
+                                  key: const Key('brain-call-decline'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: scheme.error,
+                                    foregroundColor: scheme.onError,
+                                  ),
+                                  onPressed: _declineIncoming,
+                                  iconSize: 30,
+                                  padding: const EdgeInsets.all(20),
+                                  icon: const Icon(Icons.call_end_rounded),
+                                ),
+                                const SizedBox(height: 6),
+                                Text('Decline', style: theme.textTheme.labelMedium),
+                              ],
+                            ),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton.filled(
+                                  key: const Key('brain-call-answer'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.green.shade600,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: _answerIncoming,
+                                  iconSize: 30,
+                                  padding: const EdgeInsets.all(20),
+                                  icon: const Icon(Icons.call_rounded),
+                                ),
+                                const SizedBox(height: 6),
+                                Text('Answer', style: theme.textTheme.labelMedium),
+                              ],
+                            ),
+                          ],
                         )
-                      else
-                        IconButton.filled(
-                          key: const Key('brain-call-redial'),
-                          onPressed: controller.start,
-                          iconSize: 30,
-                          padding: const EdgeInsets.all(20),
-                          icon: const Icon(Icons.call_rounded),
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            IconButton.filledTonal(
+                              key: const Key('brain-call-mute'),
+                              onPressed: isLive ? controller.toggleMute : null,
+                              iconSize: 26,
+                              padding: const EdgeInsets.all(16),
+                              icon: Icon(controller.muted ? Icons.mic_off_rounded : Icons.mic_rounded),
+                            ),
+                            if (isLive || isConnecting)
+                              IconButton.filled(
+                                key: const Key('brain-call-hangup'),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: scheme.error,
+                                  foregroundColor: scheme.onError,
+                                ),
+                                onPressed: () async {
+                                  await controller.hangUp();
+                                  if (context.mounted) Navigator.of(context).pop();
+                                },
+                                iconSize: 30,
+                                padding: const EdgeInsets.all(20),
+                                icon: const Icon(Icons.call_end_rounded),
+                              )
+                            else
+                              IconButton.filled(
+                                key: const Key('brain-call-redial'),
+                                onPressed: controller.start,
+                                iconSize: 30,
+                                padding: const EdgeInsets.all(20),
+                                icon: const Icon(Icons.call_rounded),
+                              ),
+                            IconButton.filledTonal(
+                              key: const Key('brain-call-open-mailbox'),
+                              onPressed: _openTextMailbox,
+                              iconSize: 26,
+                              padding: const EdgeInsets.all(16),
+                              icon: const Icon(Icons.chat_bubble_outline_rounded),
+                            ),
+                          ],
                         ),
-                      IconButton.filledTonal(
-                        key: const Key('brain-call-open-mailbox'),
-                        onPressed: _openTextMailbox,
-                        iconSize: 26,
-                        padding: const EdgeInsets.all(16),
-                        icon: const Icon(Icons.chat_bubble_outline_rounded),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),

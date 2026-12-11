@@ -25,15 +25,18 @@ object BrainCallNotifications {
     const val NOTIFICATION_UPDATE_ID = 4102
 
     const val ACTION_ANSWER_CALL = "ai.talkbuddy.talkbuddy.ACTION_ANSWER_BRAIN_CALL"
+    const val ACTION_RING_CALL = "ai.talkbuddy.talkbuddy.ACTION_RING_BRAIN_CALL"
     const val ACTION_DECLINE_CALL = "ai.talkbuddy.talkbuddy.ACTION_DECLINE_BRAIN_CALL"
     const val EXTRA_CALL_ID = "brain_call_id"
     const val EXTRA_REASON = "brain_reason"
     const val EXTRA_EVENT = "brain_event"
+    const val EXTRA_AUTO_ANSWER = "brain_auto_answer"
 
     private const val PREFS = "brain_call_state"
     private const val KEY_PENDING_CALL_ID = "pending_call_id"
     private const val KEY_PENDING_REASON = "pending_reason"
     private const val KEY_PENDING_EVENT = "pending_event"
+    private const val KEY_PENDING_AUTO_ANSWER = "pending_auto_answer"
     private const val KEY_DECLINED_CALL_ID = "declined_call_id"
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -73,12 +76,28 @@ object BrainCallNotifications {
             putExtra(EXTRA_CALL_ID, callId)
             putExtra(EXTRA_REASON, reason)
             putExtra(EXTRA_EVENT, event)
+            putExtra(EXTRA_AUTO_ANSWER, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val answerPending = PendingIntent.getActivity(
             context,
             101,
             answerIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val ringIntent = Intent(context, MainActivity::class.java).apply {
+            action = ACTION_RING_CALL
+            putExtra(EXTRA_CALL_ID, callId)
+            putExtra(EXTRA_REASON, reason)
+            putExtra(EXTRA_EVENT, event)
+            putExtra(EXTRA_AUTO_ANSWER, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val ringPending = PendingIntent.getActivity(
+            context,
+            104,
+            ringIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -104,8 +123,8 @@ object BrainCallNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(true)
-            .setFullScreenIntent(answerPending, true)
-            .setContentIntent(answerPending)
+            .setFullScreenIntent(ringPending, true)
+            .setContentIntent(ringPending)
             .setTimeoutAfter(timeoutMs)
             .build()
 
@@ -211,26 +230,29 @@ object BrainCallNotifications {
         }
     }
 
-    fun savePendingCall(context: Context, callId: String, reason: String, event: String) {
+    fun savePendingCall(context: Context, callId: String, reason: String, event: String, autoAnswer: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PENDING_CALL_ID, callId)
             .putString(KEY_PENDING_REASON, reason)
             .putString(KEY_PENDING_EVENT, event)
+            .putBoolean(KEY_PENDING_AUTO_ANSWER, autoAnswer)
             .apply()
     }
 
-    fun consumePendingCall(context: Context): Map<String, String>? {
+    fun consumePendingCall(context: Context): Map<String, Any>? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val callId = prefs.getString(KEY_PENDING_CALL_ID, null) ?: return null
         val reason = prefs.getString(KEY_PENDING_REASON, "") ?: ""
         val event = prefs.getString(KEY_PENDING_EVENT, "update") ?: "update"
+        val autoAnswer = prefs.getBoolean(KEY_PENDING_AUTO_ANSWER, false)
         prefs.edit()
             .remove(KEY_PENDING_CALL_ID)
             .remove(KEY_PENDING_REASON)
             .remove(KEY_PENDING_EVENT)
+            .remove(KEY_PENDING_AUTO_ANSWER)
             .apply()
-        return mapOf("callId" to callId, "reason" to reason, "event" to event)
+        return mapOf("callId" to callId, "reason" to reason, "event" to event, "autoAnswer" to autoAnswer)
     }
 
     fun saveDeclinedCall(context: Context, callId: String) {
