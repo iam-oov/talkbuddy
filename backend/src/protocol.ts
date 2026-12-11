@@ -17,6 +17,12 @@ export const CardSchema = z.object({
 });
 export type Card = z.infer<typeof CardSchema>;
 
+export const TurnHintItemSchema = z.object({
+  kind: z.enum(["full", "starter"]),
+  text: z.string(),
+});
+export type TurnHintItem = z.infer<typeof TurnHintItemSchema>;
+
 export type SessionPhase = "lesson" | "drill" | "conversation" | "micro_drill";
 export type DifficultyLevel = "base" | "stretched";
 
@@ -61,6 +67,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("set_voice"), voice: z.string() }),
   z.object({ type: z.literal("start_session"), unitId: z.string().optional() }),
   z.object({ type: z.literal("skip_to_chat") }),
+  z.object({ type: z.literal("hint_used"), turnId: z.number() }),
   z.object({ type: z.literal("end_session") }),
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -78,6 +85,7 @@ export type ServerMessage =
   | { type: "tts_end"; turnId: number }
   | { type: "interrupt"; turnId: number }
   | { type: "card"; turnId: number; card: Card }
+  | { type: "turn_hints"; turnId: number; difficulty: DifficultyLevel; hints: TurnHintItem[] }
   | { type: "phase_update"; state: PhaseUpdate }
   | { type: "session_recap"; recap: SessionRecap }
   | { type: "latency"; turnId: number; firstTextMs: number }
