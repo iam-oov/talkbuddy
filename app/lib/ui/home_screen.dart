@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../session/session_controller.dart';
+import 'download_apk_button.dart';
 import 'model_picker.dart';
 import 'unit_picker_sheet.dart';
 import 'voice_picker.dart';
@@ -22,6 +23,7 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('TalkBuddy', style: TextStyle(fontWeight: FontWeight.w700)),
         actions: [
+          const DownloadApkButton(),
           VoicePicker(session: session),
           Padding(
             padding: const EdgeInsets.only(right: 4),
