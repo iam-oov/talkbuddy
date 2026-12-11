@@ -7,11 +7,13 @@ class IncomingBrainCall {
     required this.callId,
     required this.reason,
     required this.triggerEvent,
+    this.autoAnswer = false,
   });
 
   final String callId;
   final String reason;
   final String triggerEvent;
+  final bool autoAnswer;
 
   static IncomingBrainCall? fromMap(Object? raw) {
     if (raw is! Map) return null;
@@ -21,6 +23,7 @@ class IncomingBrainCall {
       callId: callId,
       reason: raw['reason']?.toString() ?? '',
       triggerEvent: raw['event']?.toString() ?? 'update',
+      autoAnswer: raw['autoAnswer'] == true,
     );
   }
 }
@@ -32,14 +35,17 @@ class BrainPushBridge {
   final MethodChannel _channel;
   BrainSession? _session;
   void Function(IncomingBrainCall call)? _onIncomingCall;
+  void Function(String callId)? _onCallDeclined;
   bool _registered = false;
 
   void attach({
     required BrainSession session,
     required void Function(IncomingBrainCall call) onIncomingCall,
+    void Function(String callId)? onCallDeclined,
   }) {
     _session = session;
     _onIncomingCall = onIncomingCall;
+    _onCallDeclined = onCallDeclined;
     _channel.setMethodCallHandler(_handleNativeCall);
   }
 
@@ -47,6 +53,7 @@ class BrainPushBridge {
     _channel.setMethodCallHandler(null);
     _session = null;
     _onIncomingCall = null;
+    _onCallDeclined = null;
   }
 
   Future<void> syncRegistration() async {
@@ -83,6 +90,15 @@ class BrainPushBridge {
     await _invokeSafe<void>('stopRinger');
   }
 
+  Future<void> declineCall(String callId) async {
+    await stopRinger();
+    await _notifyDecline(callId);
+  }
+
+  Future<int?> getInstalledVersionCode() async {
+    return _invokeSafe<int>('getAppVersionCode');
+  }
+
   Future<void> _handleNativeCall(MethodCall call) async {
     if (call.method == 'onIncomingCall') {
       final incoming = IncomingBrainCall.fromMap(call.arguments);
@@ -94,6 +110,7 @@ class BrainPushBridge {
     if (call.method == 'onDeclineCall') {
       final callId = call.arguments?.toString() ?? '';
       if (callId.isNotEmpty) {
+        _onCallDeclined?.call(callId);
         await _notifyDecline(callId);
       }
       return;

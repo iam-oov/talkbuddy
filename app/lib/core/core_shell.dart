@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'auth/brain_session.dart';
 import 'auth/identity_provider.dart';
@@ -23,6 +24,8 @@ class CoreShell extends StatefulWidget {
     this.pushBridge,
     this.requireAuth = !skipGoogleAuth,
     this.callScreenBuilder,
+    this.installedVersionCode,
+    this.openUrl,
   });
 
   final String title;
@@ -33,6 +36,8 @@ class CoreShell extends StatefulWidget {
   final BrainPushBridge? pushBridge;
   final bool requireAuth;
   final Widget Function({String? incomingCallId, String? initialReason})? callScreenBuilder;
+  final int? installedVersionCode;
+  final Future<bool> Function(Uri url)? openUrl;
 
   @override
   State<CoreShell> createState() => _CoreShellState();
@@ -44,12 +49,21 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
       widget.session ?? BrainSession(client: CerebroClient(), identity: GoogleIdentityProvider());
   late final BrainPushBridge _push = widget.pushBridge ?? BrainPushBridge();
   bool _inBrainCall = false;
+  String? _ringingCallId;
+  VoidCallback? _answerRingingCall;
+  int? _installedVersionCode;
+  CerebroBuild? _availableUpdate;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _push.attach(session: _session, onIncomingCall: _openIncomingCall);
+    _push.attach(
+      session: _session,
+      onIncomingCall: _openIncomingCall,
+      onCallDeclined: _onExternalDecline,
+    );
     _session.addListener(_onSessionChange);
     if (widget.requireAuth) {
       _session.restore();
@@ -68,6 +82,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _session.status == SessionStatus.signedIn) {
       _push.checkPendingIncomingCall();
+      _checkForAppUpdate();
     }
   }
 
@@ -75,61 +90,153 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
     if (_session.status == SessionStatus.signedIn) {
       _push.syncRegistration();
       _push.checkPendingIncomingCall();
+      _checkForAppUpdate();
+    } else if (_availableUpdate != null && mounted) {
+      setState(() => _availableUpdate = null);
     }
   }
 
-  void _openCall({String? incomingCallId, String? initialReason}) {
+  Future<void> _checkForAppUpdate() async {
+    if (_checkingUpdate || _session.status != SessionStatus.signedIn) return;
+    _checkingUpdate = true;
+    try {
+      _installedVersionCode ??= widget.installedVersionCode ?? await _push.getInstalledVersionCode();
+      final installed = _installedVersionCode;
+      if (installed == null) return;
+      final status = await _session.withToken(_session.client.appStatus);
+      final latest = status.latest;
+      final next = (latest != null && latest.versionCode > installed) ? latest : null;
+      if (!mounted) return;
+      if (next?.versionCode != _availableUpdate?.versionCode) {
+        setState(() => _availableUpdate = next);
+      }
+    } catch (_) {
+    } finally {
+      _checkingUpdate = false;
+    }
+  }
+
+  Future<void> _downloadLatestUpdate() async {
+    try {
+      final uri = await _session.withToken(_session.client.downloadLink);
+      final opener = widget.openUrl ?? (u) => launchUrl(u, mode: LaunchMode.externalApplication);
+      await opener(uri);
+    } catch (_) {}
+  }
+
+  void _openCall({String? incomingCallId, String? initialReason, bool autoStart = true}) {
     if (_inBrainCall) return;
     _inBrainCall = true;
-    _push.stopRinger();
-    final builder = widget.callScreenBuilder ??
-        ({String? incomingCallId, String? initialReason}) => BrainCallScreen(
-              incomingCallId: incomingCallId,
-              initialReason: initialReason,
-            );
-    _navigator.currentState
-        ?.push(MaterialPageRoute<void>(builder: (_) => builder(incomingCallId: incomingCallId, initialReason: initialReason)))
-        .whenComplete(() => _inBrainCall = false);
+    if (autoStart) {
+      _push.stopRinger();
+      _ringingCallId = null;
+      _answerRingingCall = null;
+    } else {
+      _ringingCallId = incomingCallId;
+    }
+    final page = widget.callScreenBuilder != null
+        ? widget.callScreenBuilder!(incomingCallId: incomingCallId, initialReason: initialReason)
+        : BrainCallScreen(
+            incomingCallId: incomingCallId,
+            initialReason: initialReason,
+            autoStart: autoStart,
+            onReadyToAnswer: autoStart ? null : (answer) => _answerRingingCall = answer,
+            onAnswer: () {
+              _ringingCallId = null;
+              _answerRingingCall = null;
+              _push.stopRinger();
+            },
+            onDecline: () {
+              final id = incomingCallId;
+              _ringingCallId = null;
+              _answerRingingCall = null;
+              if (id != null && id.isNotEmpty) {
+                _push.declineCall(id);
+              } else {
+                _push.stopRinger();
+              }
+            },
+          );
+    _navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => page)).whenComplete(() {
+      _inBrainCall = false;
+      _ringingCallId = null;
+      _answerRingingCall = null;
+      _checkForAppUpdate();
+    });
   }
 
   void _openRecentRequests() {
-    _navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => const RecentRequestsScreen()));
+    _navigator.currentState
+        ?.push(MaterialPageRoute<void>(builder: (_) => const RecentRequestsScreen()))
+        .whenComplete(_checkForAppUpdate);
   }
 
   Future<void> _openMenu() async {
     final navContext = _navigator.currentContext;
     if (navContext == null || _inBrainCall) return;
+    final update = _availableUpdate;
     final choice = await showModalBottomSheet<String>(
       context: navContext,
       showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('core-menu-status'),
-              leading: const Icon(Icons.list_alt_rounded),
-              title: const Text('Ver estado de mis últimas 5 solicitudes'),
-              onTap: () => Navigator.of(sheetContext).pop('status'),
-            ),
-            ListTile(
-              key: const Key('core-menu-call'),
-              leading: const Icon(Icons.call_rounded),
-              title: const Text('Iniciar llamada'),
-              onTap: () => Navigator.of(sheetContext).pop('call'),
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+      builder: (sheetContext) {
+        final scheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (update != null)
+                ListTile(
+                  key: const Key('core-menu-update'),
+                  leading: Icon(Icons.system_update_alt_rounded, color: scheme.primary),
+                  title: Text('Nueva versión disponible (v${update.versionCode})'),
+                  subtitle: const Text('Toca para descargar el APK actualizado'),
+                  trailing: const Icon(Icons.download_rounded),
+                  onTap: () => Navigator.of(sheetContext).pop('update'),
+                ),
+              ListTile(
+                key: const Key('core-menu-status'),
+                leading: const Icon(Icons.list_alt_rounded),
+                title: const Text('Ver estado de mis últimas 5 solicitudes'),
+                onTap: () => Navigator.of(sheetContext).pop('status'),
+              ),
+              ListTile(
+                key: const Key('core-menu-call'),
+                leading: const Icon(Icons.call_rounded),
+                title: const Text('Iniciar llamada'),
+                onTap: () => Navigator.of(sheetContext).pop('call'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
     );
+    if (choice == 'update') await _downloadLatestUpdate();
     if (choice == 'status') _openRecentRequests();
     if (choice == 'call') _openCall();
   }
 
   void _openIncomingCall(IncomingBrainCall call) {
     if (_session.status != SessionStatus.signedIn) return;
-    _openCall(incomingCallId: call.callId, initialReason: call.reason);
+    if (_inBrainCall && _ringingCallId == call.callId) {
+      if (call.autoAnswer) {
+        _answerRingingCall?.call();
+      }
+      return;
+    }
+    _openCall(
+      incomingCallId: call.callId,
+      initialReason: call.reason,
+      autoStart: call.autoAnswer,
+    );
+  }
+
+  void _onExternalDecline(String callId) {
+    if (_inBrainCall && _ringingCallId == callId) {
+      _ringingCallId = null;
+      _answerRingingCall = null;
+      _navigator.currentState?.maybePop();
+    }
   }
 
   @override
@@ -146,6 +253,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
         builder: (context, child) => _CoreFrame(
           onOpenCall: _openMenu,
           showWhenSignedInOnly: widget.requireAuth,
+          availableUpdateVersion: _availableUpdate?.versionCode,
           child: child!,
         ),
       ),
@@ -176,11 +284,13 @@ class _CoreFrame extends StatelessWidget {
   const _CoreFrame({
     required this.onOpenCall,
     required this.showWhenSignedInOnly,
+    required this.availableUpdateVersion,
     required this.child,
   });
 
   final VoidCallback onOpenCall;
   final bool showWhenSignedInOnly;
+  final int? availableUpdateVersion;
   final Widget child;
 
   @override
@@ -196,13 +306,18 @@ class _CoreFrame extends StatelessWidget {
             left: 16 + inset.left,
             bottom: 84 + inset.bottom,
             child: Semantics(
-              label: 'Call Cerebro',
+              label: availableUpdateVersion != null ? 'Call Cerebro (new version v$availableUpdateVersion)' : 'Call Cerebro',
               button: true,
-              child: FloatingActionButton.small(
-                key: const Key('core-suggestions'),
-                heroTag: null,
-                onPressed: onOpenCall,
-                child: const Icon(Icons.call_rounded),
+              child: Badge(
+                key: const Key('core-update-badge'),
+                isLabelVisible: availableUpdateVersion != null,
+                label: Text(availableUpdateVersion != null ? 'v$availableUpdateVersion' : ''),
+                child: FloatingActionButton.small(
+                  key: const Key('core-suggestions'),
+                  heroTag: null,
+                  onPressed: onOpenCall,
+                  child: const Icon(Icons.call_rounded),
+                ),
               ),
             ),
           ),

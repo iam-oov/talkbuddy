@@ -101,6 +101,22 @@ class _MailboxScreenState extends State<MailboxScreen> {
     }
   }
 
+  Future<void> _force(CerebroRequest req) async {
+    final notes = await _showForceRequestDialog(context, req);
+    if (notes == null || !mounted) return;
+    final session = CoreScope.of(context);
+    setState(() => _error = null);
+    try {
+      final updated = await session.withToken((token) => session.client.forceRequest(token, req.id, notes: notes));
+      if (!mounted) return;
+      setState(() {
+        _requests = [for (final item in _requests) item.id == updated.id ? updated : item];
+      });
+    } on CerebroException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = CoreScope.of(context);
@@ -259,6 +275,18 @@ class _MailboxScreenState extends State<MailboxScreen> {
                             const SizedBox(height: 6),
                             Text(req.reason!, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
                           ],
+                          if (req.forceable) ...[
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: OutlinedButton.icon(
+                                key: Key('request-force-${req.id}'),
+                                onPressed: () => _force(req),
+                                icon: const Icon(Icons.bolt_rounded, size: 18),
+                                label: const Text('Forzar con comentarios'),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -317,6 +345,22 @@ class _RecentRequestsScreenState extends State<RecentRequestsScreen> {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _force(CerebroRequest req) async {
+    final notes = await _showForceRequestDialog(context, req);
+    if (notes == null || !mounted) return;
+    final session = CoreScope.of(context);
+    setState(() => _error = null);
+    try {
+      final updated = await session.withToken((token) => session.client.forceRequest(token, req.id, notes: notes));
+      if (!mounted) return;
+      setState(() {
+        _requests = [for (final item in _requests) item.id == updated.id ? updated : item];
+      });
+    } on CerebroException catch (e) {
+      if (mounted) setState(() => _error = e.message);
     }
   }
 
@@ -384,6 +428,18 @@ class _RecentRequestsScreenState extends State<RecentRequestsScreen> {
                           const SizedBox(height: 6),
                           Text(req.reason!, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
                         ],
+                        if (req.forceable) ...[
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton.icon(
+                              key: Key('request-force-${req.id}'),
+                              onPressed: () => _force(req),
+                              icon: const Icon(Icons.bolt_rounded, size: 18),
+                              label: const Text('Forzar con comentarios'),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -391,6 +447,91 @@ class _RecentRequestsScreenState extends State<RecentRequestsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+Future<String?> _showForceRequestDialog(BuildContext context, CerebroRequest req) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _ForceRequestDialog(request: req),
+  );
+}
+
+class _ForceRequestDialog extends StatefulWidget {
+  const _ForceRequestDialog({required this.request});
+
+  final CerebroRequest request;
+
+  @override
+  State<_ForceRequestDialog> createState() => _ForceRequestDialogState();
+}
+
+class _ForceRequestDialogState extends State<_ForceRequestDialog> {
+  final _notesController = TextEditingController();
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final req = widget.request;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return AlertDialog(
+      title: Text('Forzar solicitud #${req.id}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(req.text, style: theme.textTheme.bodyMedium),
+            if (req.reason != null && req.reason!.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Feedback de Cerebro: ${req.reason!}',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              key: const Key('force-notes-input'),
+              controller: _notesController,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 600,
+              decoration: const InputDecoration(
+                labelText: 'Comentarios extras (opcional)',
+                hintText: 'Aclara detalles o mejora la petición antes de forzarla…',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton.icon(
+          key: const Key('force-confirm-button'),
+          onPressed: () => Navigator.of(context).pop(_notesController.text.trim()),
+          icon: const Icon(Icons.bolt_rounded, size: 18),
+          label: const Text('Forzar ahora'),
+        ),
+      ],
     );
   }
 }
