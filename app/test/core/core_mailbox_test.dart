@@ -11,10 +11,12 @@ import 'package:talkbuddy/audio/mic_stream.dart';
 import 'package:talkbuddy/audio/pcm_speaker.dart';
 import 'package:talkbuddy/core/auth/brain_session.dart';
 import 'package:talkbuddy/core/auth/identity_provider.dart';
+import 'package:talkbuddy/core/core_scope.dart';
 import 'package:talkbuddy/core/core_shell.dart';
 import 'package:talkbuddy/core/mailbox/brain_call_controller.dart';
 import 'package:talkbuddy/core/mailbox/brain_call_screen.dart';
 import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
+import 'package:talkbuddy/core/mailbox/mailbox_screen.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _FakeMic implements MicStream {
@@ -498,5 +500,140 @@ void main() {
     expect(wsOpens, 0);
     expect(find.text('Open'), findsOneWidget);
     controller.dispose();
+  });
+
+  testWidgets('CoreShell displays update badge and download menu item when newer APK exists on Cerebro', (tester) async {
+    Uri? openedUrl;
+    final mockHttp = MockClient((request) async {
+      if (request.url.path == '/api/login/google') {
+        return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+      }
+      if (request.url.path == '/api/apps') {
+        return http.Response(
+          jsonEncode({
+            'apps': [
+              {
+                'slug': 'talkbuddy',
+                'name': 'TalkBuddy',
+                'latest': {'versionCode': 6, 'commit': 'def5678', 'createdAt': 1796900000000},
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/apps/talkbuddy/download-link') {
+        return http.Response(jsonEncode({'url': 'https://cerebro.valdoh.com/dl/tok123'}), 200);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final session = BrainSession(client: CerebroClient(httpClient: mockHttp), identity: _FakeIdentity());
+
+    await tester.pumpWidget(CoreShell(
+      title: 'TalkBuddy',
+      theme: ThemeData.light(),
+      darkTheme: ThemeData.dark(),
+      session: session,
+      requireAuth: true,
+      installedVersionCode: 5,
+      openUrl: (u) async {
+        openedUrl = u;
+        return true;
+      },
+      home: const Scaffold(body: Center(child: Text('Tutor Home'))),
+    ));
+    await tester.pumpAndSettle();
+
+    // Sign in -> checks /api/apps and shows v6 badge on the floating Cerebro button
+    await tester.tap(find.byKey(const Key('core-sign-in')));
+    await tester.pumpAndSettle();
+
+    final badge = tester.widget<Badge>(find.byKey(const Key('core-update-badge')));
+    expect(badge.isLabelVisible, isTrue);
+    expect(find.text('v6'), findsOneWidget);
+
+    // Tapping the floating button shows the update menu option and opens the APK download link
+    await tester.tap(find.byKey(const Key('core-suggestions')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('core-menu-update')), findsOneWidget);
+    expect(find.text('Nueva versión disponible (v6)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('core-menu-update')));
+    await tester.pumpAndSettle();
+    expect(openedUrl.toString(), 'https://cerebro.valdoh.com/dl/tok123');
+  });
+
+  testWidgets('RecentRequestsScreen lets admin force a rejected/discarded request with extra comments', (tester) async {
+    String? sentNotes;
+    final mockHttp = MockClient((request) async {
+      if (request.url.path == '/api/login/google') {
+        return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+      }
+      if (request.url.path == '/api/apps/talkbuddy/requests' && request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'requests': [
+              {
+                'id': 42,
+                'text': 'Agregar filtro rapido en el menu',
+                'status': 'discarded',
+                'statusLabel': 'Descartada',
+                'reason': 'Necesita tocar el core protegido.',
+                'forceable': true,
+                'createdAt': 1796900000000,
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/api/apps/talkbuddy/requests/42/force' && request.method == 'POST') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        sentNotes = body['notes'] as String?;
+        return http.Response(
+          jsonEncode({
+            'request': {
+              'id': 42,
+              'text': 'Agregar filtro rapido en el menu\n\nComentarios extra: ${sentNotes ?? ''}',
+              'status': 'approved',
+              'statusLabel': 'Aprobada',
+              'forceable': false,
+              'createdAt': 1796900000000,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      return http.Response('not found', 404);
+    });
+
+    final session = BrainSession(client: CerebroClient(httpClient: mockHttp), identity: _FakeIdentity());
+    await session.signIn();
+
+    await tester.pumpWidget(CoreScope(
+      session: session,
+      child: const MaterialApp(home: RecentRequestsScreen()),
+    ));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Descartada'), findsOneWidget);
+    expect(find.byKey(const Key('request-force-42')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('request-force-42')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Necesita tocar el core protegido.'), findsWidgets);
+    await tester.enterText(find.byKey(const Key('force-notes-input')), 'Sí, autorizo tocar el menú flotante.');
+    await tester.tap(find.byKey(const Key('force-confirm-button')));
+    await tester.pumpAndSettle();
+
+    expect(sentNotes, 'Sí, autorizo tocar el menú flotante.');
+    expect(find.text('Aprobada'), findsOneWidget);
+    expect(find.byKey(const Key('request-force-42')), findsNothing);
   });
 }

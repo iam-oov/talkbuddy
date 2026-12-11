@@ -11,6 +11,7 @@ import android.os.Looper
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -128,6 +129,14 @@ class MainActivity : FlutterActivity() {
                 "stopRinger" -> {
                     BrainCallNotifications.cancelIncomingNotification(applicationContext)
                     result.success(null)
+                }
+                "getAppVersionCode" -> {
+                    try {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        result.success(PackageInfoCompat.getLongVersionCode(info).toInt())
+                    } catch (_: Exception) {
+                        result.success(null)
+                    }
                 }
                 else -> result.notImplemented()
             }

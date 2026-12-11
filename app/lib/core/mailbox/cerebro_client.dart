@@ -40,6 +40,7 @@ class CerebroRequest {
     required this.statusLabel,
     required this.createdAt,
     this.reason,
+    this.forceable = false,
     this.build,
   });
 
@@ -48,6 +49,7 @@ class CerebroRequest {
   final String status;
   final String statusLabel;
   final String? reason;
+  final bool forceable;
   final DateTime createdAt;
   final CerebroBuild? build;
 
@@ -59,6 +61,7 @@ class CerebroRequest {
         status: j['status'] as String,
         statusLabel: j['statusLabel'] as String? ?? j['status'] as String,
         reason: j['reason'] as String?,
+        forceable: j['forceable'] == true,
         createdAt: DateTime.fromMillisecondsSinceEpoch((j['createdAt'] as num).toInt()),
         build: CerebroBuild.fromJson(j['build']),
       );
@@ -160,6 +163,17 @@ class CerebroClient {
 
   Future<CerebroRequest> send(String token, String text) async {
     final data = await _send('POST', '/api/apps/$appSlug/requests', token: token, body: {'text': text});
+    return CerebroRequest.fromJson(data['request'] as Map<String, dynamic>);
+  }
+
+  Future<CerebroRequest> forceRequest(String token, int requestId, {String? notes}) async {
+    final cleanNotes = (notes ?? '').trim();
+    final data = await _send(
+      'POST',
+      '/api/apps/$appSlug/requests/$requestId/force',
+      token: token,
+      body: cleanNotes.isEmpty ? const <String, dynamic>{} : {'notes': cleanNotes},
+    );
     return CerebroRequest.fromJson(data['request'] as Map<String, dynamic>);
   }
 
