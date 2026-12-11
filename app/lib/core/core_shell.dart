@@ -44,12 +44,18 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
       widget.session ?? BrainSession(client: CerebroClient(), identity: GoogleIdentityProvider());
   late final BrainPushBridge _push = widget.pushBridge ?? BrainPushBridge();
   bool _inBrainCall = false;
+  String? _ringingCallId;
+  VoidCallback? _answerRingingCall;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _push.attach(session: _session, onIncomingCall: _openIncomingCall);
+    _push.attach(
+      session: _session,
+      onIncomingCall: _openIncomingCall,
+      onCallDeclined: _onExternalDecline,
+    );
     _session.addListener(_onSessionChange);
     if (widget.requireAuth) {
       _session.restore();
@@ -78,18 +84,44 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
     }
   }
 
-  void _openCall({String? incomingCallId, String? initialReason}) {
+  void _openCall({String? incomingCallId, String? initialReason, bool autoStart = true}) {
     if (_inBrainCall) return;
     _inBrainCall = true;
-    _push.stopRinger();
-    final builder = widget.callScreenBuilder ??
-        ({String? incomingCallId, String? initialReason}) => BrainCallScreen(
-              incomingCallId: incomingCallId,
-              initialReason: initialReason,
-            );
-    _navigator.currentState
-        ?.push(MaterialPageRoute<void>(builder: (_) => builder(incomingCallId: incomingCallId, initialReason: initialReason)))
-        .whenComplete(() => _inBrainCall = false);
+    if (autoStart) {
+      _push.stopRinger();
+      _ringingCallId = null;
+      _answerRingingCall = null;
+    } else {
+      _ringingCallId = incomingCallId;
+    }
+    final page = widget.callScreenBuilder != null
+        ? widget.callScreenBuilder!(incomingCallId: incomingCallId, initialReason: initialReason)
+        : BrainCallScreen(
+            incomingCallId: incomingCallId,
+            initialReason: initialReason,
+            autoStart: autoStart,
+            onReadyToAnswer: autoStart ? null : (answer) => _answerRingingCall = answer,
+            onAnswer: () {
+              _ringingCallId = null;
+              _answerRingingCall = null;
+              _push.stopRinger();
+            },
+            onDecline: () {
+              final id = incomingCallId;
+              _ringingCallId = null;
+              _answerRingingCall = null;
+              if (id != null && id.isNotEmpty) {
+                _push.declineCall(id);
+              } else {
+                _push.stopRinger();
+              }
+            },
+          );
+    _navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => page)).whenComplete(() {
+      _inBrainCall = false;
+      _ringingCallId = null;
+      _answerRingingCall = null;
+    });
   }
 
   void _openRecentRequests() {
@@ -129,7 +161,25 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
 
   void _openIncomingCall(IncomingBrainCall call) {
     if (_session.status != SessionStatus.signedIn) return;
-    _openCall(incomingCallId: call.callId, initialReason: call.reason);
+    if (_inBrainCall && _ringingCallId == call.callId) {
+      if (call.autoAnswer) {
+        _answerRingingCall?.call();
+      }
+      return;
+    }
+    _openCall(
+      incomingCallId: call.callId,
+      initialReason: call.reason,
+      autoStart: call.autoAnswer,
+    );
+  }
+
+  void _onExternalDecline(String callId) {
+    if (_inBrainCall && _ringingCallId == callId) {
+      _ringingCallId = null;
+      _answerRingingCall = null;
+      _navigator.currentState?.maybePop();
+    }
   }
 
   @override

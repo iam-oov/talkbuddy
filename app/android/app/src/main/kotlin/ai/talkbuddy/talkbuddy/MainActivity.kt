@@ -135,18 +135,29 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun handleCallIntent(intent: Intent?) {
-        if (intent?.action != BrainCallNotifications.ACTION_ANSWER_CALL) return
+        val action = intent?.action ?: return
+        val isAnswer = action == BrainCallNotifications.ACTION_ANSWER_CALL
+        val isRing = action == BrainCallNotifications.ACTION_RING_CALL
+        if (!isAnswer && !isRing) return
         val callId = intent.getStringExtra(BrainCallNotifications.EXTRA_CALL_ID).orEmpty()
         if (callId.isEmpty()) return
         val reason = intent.getStringExtra(BrainCallNotifications.EXTRA_REASON).orEmpty()
         val event = intent.getStringExtra(BrainCallNotifications.EXTRA_EVENT).orEmpty().ifBlank { "update" }
-        BrainCallNotifications.cancelIncomingNotification(applicationContext)
-        val payload = mapOf("callId" to callId, "reason" to reason, "event" to event)
+        val autoAnswer = isAnswer && intent.getBooleanExtra(BrainCallNotifications.EXTRA_AUTO_ANSWER, true)
+        if (autoAnswer) {
+            BrainCallNotifications.cancelIncomingNotification(applicationContext)
+        }
+        val payload = mapOf(
+            "callId" to callId,
+            "reason" to reason,
+            "event" to event,
+            "autoAnswer" to autoAnswer,
+        )
         val channel = pushChannel
         if (channel != null) {
             runOnUiThread { channel.invokeMethod("onIncomingCall", payload) }
         } else {
-            BrainCallNotifications.savePendingCall(applicationContext, callId, reason, event)
+            BrainCallNotifications.savePendingCall(applicationContext, callId, reason, event, autoAnswer)
         }
     }
 
