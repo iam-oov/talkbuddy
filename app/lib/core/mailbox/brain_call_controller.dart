@@ -235,12 +235,13 @@ class BrainCallController extends ChangeNotifier {
   }
 
   Future<void> _finishRemote() async {
-    await _cleanupAudioAndSocket();
+    if (status == BrainCallStatus.ended) return;
     if (status != BrainCallStatus.error) {
       status = BrainCallStatus.ended;
     }
     agentSpeaking = false;
     _emit();
+    await _cleanupAudioAndSocket();
   }
 
   void _onSocketClosed() {

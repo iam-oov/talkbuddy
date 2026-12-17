@@ -50,6 +50,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
       widget.session ?? BrainSession(client: CerebroClient(), identity: GoogleIdentityProvider());
   late final BrainPushBridge _push = widget.pushBridge ?? BrainPushBridge();
   bool _inBrainCall = false;
+  Route<void>? _activeCallRoute;
   String? _ringingCallId;
   VoidCallback? _answerRingingCall;
   int? _installedVersionCode;
@@ -130,8 +131,16 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void _openCall({String? incomingCallId, String? initialReason, bool autoStart = true}) {
-    if (_inBrainCall) return;
+  void _openCall({
+    String? incomingCallId,
+    String? initialReason,
+    bool autoStart = true,
+    bool replaceActive = false,
+  }) {
+    if (_inBrainCall && !replaceActive) return;
+    final nav = _navigator.currentState;
+    if (nav == null) return;
+    final previousRoute = _activeCallRoute;
     _inBrainCall = true;
     if (autoStart) {
       _push.stopRinger();
@@ -163,7 +172,22 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
               }
             },
           );
-    _navigator.currentState?.push(MaterialPageRoute<void>(builder: (_) => page)).whenComplete(() {
+    final route = MaterialPageRoute<void>(builder: (_) => page);
+    _activeCallRoute = route;
+    Future<void> pending;
+    if (replaceActive && previousRoute != null && previousRoute.isActive) {
+      if (previousRoute.isCurrent) {
+        pending = nav.pushReplacement<void, void>(route);
+      } else {
+        nav.removeRoute(previousRoute);
+        pending = nav.push<void>(route);
+      }
+    } else {
+      pending = nav.push<void>(route);
+    }
+    pending.whenComplete(() {
+      if (_activeCallRoute != route) return;
+      _activeCallRoute = null;
       _inBrainCall = false;
       _ringingCallId = null;
       _answerRingingCall = null;
@@ -207,6 +231,7 @@ class _CoreShellState extends State<CoreShell> with WidgetsBindingObserver {
       incomingCallId: call.callId,
       initialReason: call.reason,
       autoStart: call.autoAnswer,
+      replaceActive: _inBrainCall,
     );
   }
 

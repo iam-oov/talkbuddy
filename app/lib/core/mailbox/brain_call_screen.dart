@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core_scope.dart';
@@ -14,6 +16,7 @@ class BrainCallScreen extends StatefulWidget {
     this.onReadyToAnswer,
     this.onAnswer,
     this.onDecline,
+    this.autoCloseDelay = const Duration(milliseconds: 1200),
   });
 
   final String? incomingCallId;
@@ -23,6 +26,7 @@ class BrainCallScreen extends StatefulWidget {
   final void Function(VoidCallback answer)? onReadyToAnswer;
   final VoidCallback? onAnswer;
   final VoidCallback? onDecline;
+  final Duration? autoCloseDelay;
 
   @override
   State<BrainCallScreen> createState() => _BrainCallScreenState();
@@ -32,6 +36,7 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
   BrainCallController? _controller;
   bool _ownsController = false;
   bool _resolvedIncoming = false;
+  Timer? _autoCloseTimer;
   final ScrollController _scroll = ScrollController();
   int _seenCount = 0;
   String _seenLastText = '';
@@ -81,6 +86,7 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
 
   @override
   void dispose() {
+    _autoCloseTimer?.cancel();
     _controller?.removeListener(_onControllerChanged);
     if (widget.incomingCallId != null && !_resolvedIncoming) {
       _resolvedIncoming = true;
@@ -95,7 +101,21 @@ class _BrainCallScreenState extends State<BrainCallScreen> with SingleTickerProv
   }
 
   void _onControllerChanged() {
-    final transcript = _controller!.transcript;
+    final controller = _controller!;
+    if (controller.status == BrainCallStatus.ended) {
+      final delay = widget.autoCloseDelay;
+      if (delay != null && _autoCloseTimer == null) {
+        _autoCloseTimer = Timer(delay, () {
+          if (mounted && _controller?.status == BrainCallStatus.ended && Navigator.of(context).canPop()) {
+            Navigator.of(context).pop();
+          }
+        });
+      }
+    } else if (_autoCloseTimer != null) {
+      _autoCloseTimer?.cancel();
+      _autoCloseTimer = null;
+    }
+    final transcript = controller.transcript;
     final count = transcript.length;
     final lastText = transcript.isEmpty ? '' : transcript.last.text;
     if (count == _seenCount && lastText == _seenLastText) return;

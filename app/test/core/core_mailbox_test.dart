@@ -17,6 +17,7 @@ import 'package:talkbuddy/core/mailbox/brain_call_controller.dart';
 import 'package:talkbuddy/core/mailbox/brain_call_screen.dart';
 import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
 import 'package:talkbuddy/core/mailbox/mailbox_screen.dart';
+import 'package:talkbuddy/core/push/brain_push_bridge.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _FakeMic implements MicStream {
@@ -636,4 +637,148 @@ void main() {
     expect(find.text('Aprobada'), findsOneWidget);
     expect(find.byKey(const Key('request-force-42')), findsNothing);
   });
+
+  testWidgets('Answering a new incoming call while a previous call screen is open replaces it and connects', (tester) async {
+    final mockHttp = MockClient((request) async {
+      if (request.url.path == '/api/login/google') {
+        return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+      }
+      if (request.url.path == '/api/apps') {
+        return http.Response(jsonEncode({'apps': []}), 200);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final session = BrainSession(client: CerebroClient(httpClient: mockHttp), identity: _FakeIdentity());
+    final push = _TestPushBridge();
+    final openedCalls = <String?>[];
+
+    await tester.pumpWidget(CoreShell(
+      title: 'TalkBuddy',
+      theme: ThemeData.light(),
+      darkTheme: ThemeData.dark(),
+      session: session,
+      pushBridge: push,
+      requireAuth: true,
+      callScreenBuilder: ({String? incomingCallId, String? initialReason}) {
+        openedCalls.add(incomingCallId);
+        return Scaffold(
+          body: Center(child: Text('Call:${incomingCallId ?? 'outbound'}:${initialReason ?? ''}')),
+        );
+      },
+      home: const Scaffold(body: Center(child: Text('Tutor Home'))),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('core-sign-in')));
+    await tester.pumpAndSettle();
+
+    // Open an initial outbound call
+    await tester.tap(find.byKey(const Key('core-suggestions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('core-menu-call')));
+    await tester.pumpAndSettle();
+    expect(find.text('Call:outbound:'), findsOneWidget);
+
+    // Regression: a new incoming call answered while the previous call screen is still open must replace it
+    push.emitIncoming(const IncomingBrainCall(
+      callId: 'call-fail-2',
+      reason: 'No se pudo implementar',
+      triggerEvent: 'discarded',
+      autoAnswer: true,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(openedCalls, [null, 'call-fail-2']);
+    expect(find.text('Call:call-fail-2:No se pudo implementar'), findsOneWidget);
+    expect(find.text('Call:outbound:'), findsNothing);
+  });
+
+  testWidgets('BrainCallScreen auto-closes cleanly after remote hangup', (tester) async {
+    final loginHttp = MockClient((request) async {
+      return http.Response(jsonEncode({'token': 'brain-tok', 'user': {'name': 'Osvaldo'}}), 200);
+    });
+    final session = BrainSession(client: CerebroClient(httpClient: loginHttp), identity: _FakeIdentity());
+    await tester.runAsync(session.signIn);
+
+    final fakeWs = _FakeWebSocketChannel();
+    final controller = BrainCallController(
+      session: session,
+      mic: _FakeMic(),
+      speaker: _FakeSpeaker(),
+      wsConnector: (_, __) => fakeWs,
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => ElevatedButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BrainCallScreen(
+                  controller: controller,
+                  autoCloseDelay: const Duration(milliseconds: 50),
+                ),
+              ),
+            ),
+            child: const Text('Start Call'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Start Call'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+
+    fakeWs.incoming.add(jsonEncode({'type': 'ready', 'callId': 'c1'}));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(controller.status, BrainCallStatus.active);
+    expect(find.text('Cerebro Call'), findsOneWidget);
+
+    // Server ends the call after confirming the request -> screen auto-pops back home
+    fakeWs.incoming.add(jsonEncode({'type': 'ended', 'reason': 'request_submitted'}));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(controller.status, BrainCallStatus.ended);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Start Call'), findsOneWidget);
+    expect(find.text('Cerebro Call'), findsNothing);
+    controller.dispose();
+  });
+}
+
+class _TestPushBridge extends BrainPushBridge {
+  void Function(IncomingBrainCall call)? _handler;
+
+  @override
+  void attach({
+    required BrainSession session,
+    required void Function(IncomingBrainCall call) onIncomingCall,
+    void Function(String callId)? onCallDeclined,
+  }) {
+    _handler = onIncomingCall;
+  }
+
+  @override
+  void detach() {
+    _handler = null;
+  }
+
+  @override
+  Future<void> syncRegistration() async {}
+
+  @override
+  Future<void> checkPendingIncomingCall() async {}
+
+  @override
+  Future<void> stopRinger() async {}
+
+  void emitIncoming(IncomingBrainCall call) => _handler?.call(call);
 }
