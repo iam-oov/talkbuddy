@@ -10,6 +10,33 @@ import 'ui/recap_screen.dart';
 
 void main() => runApp(const TalkBuddyApp());
 
+abstract final class AppTheme {
+  static const seed = Color(0xFF3279F9);
+
+  static ThemeData light() {
+    final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light).copyWith(
+      primary: const Color(0xFF1A62E8),
+      onPrimary: Colors.white,
+      surface: const Color(0xFFFBFCFF),
+    );
+    return ThemeData(colorScheme: scheme);
+  }
+
+  static ThemeData dark() {
+    final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark).copyWith(
+      primary: const Color(0xFF8AB4F8),
+      onPrimary: const Color(0xFF062E6F),
+      surface: const Color(0xFF0E0F13),
+      surfaceContainerLowest: const Color(0xFF08090C),
+      surfaceContainerLow: const Color(0xFF14161B),
+      surfaceContainer: const Color(0xFF181A20),
+      surfaceContainerHigh: const Color(0xFF1F2229),
+      surfaceContainerHighest: const Color(0xFF272A33),
+    );
+    return ThemeData(colorScheme: scheme);
+  }
+}
+
 class TalkBuddyApp extends StatelessWidget {
   const TalkBuddyApp({super.key});
 
@@ -17,8 +44,8 @@ class TalkBuddyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return CoreShell(
       title: 'TalkBuddy',
-      theme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.light),
-      darkTheme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.dark),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       home: const TalkBuddyRoot(),
     );
   }

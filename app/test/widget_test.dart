@@ -6,6 +6,7 @@ import 'package:talkbuddy/audio/pcm_speaker.dart';
 import 'package:talkbuddy/audio/speaker.dart';
 import 'package:talkbuddy/core/mailbox/cerebro_client.dart';
 import 'package:talkbuddy/core/mailbox/mailbox_screen.dart';
+import 'package:talkbuddy/main.dart' show AppTheme;
 import 'package:talkbuddy/models.dart';
 import 'package:talkbuddy/session/session_controller.dart';
 import 'package:talkbuddy/ui/call_screen.dart';
@@ -239,5 +240,15 @@ void main() {
     expect(find.text('You run into a friend waiting for morning coffee.'), findsOneWidget);
     expect(find.text('Role: A friendly coworker in the coffee line'), findsOneWidget);
     expect(find.text('Active focus'), findsOneWidget);
+  });
+
+  test('AppTheme uses the Antigravity-inspired blue palette in light and dark', () {
+    final light = AppTheme.light().colorScheme;
+    final dark = AppTheme.dark().colorScheme;
+    expect(light.brightness, Brightness.light);
+    expect(dark.brightness, Brightness.dark);
+    expect(light.primary, const Color(0xFF1A62E8));
+    expect(dark.primary, const Color(0xFF8AB4F8));
+    expect(dark.surface, const Color(0xFF0E0F13));
   });
 }
