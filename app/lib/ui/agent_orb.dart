@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app_theme.dart';
 import '../models.dart';
 
 class AgentOrb extends StatefulWidget {
@@ -39,6 +40,7 @@ class _AgentOrbState extends State<AgentOrb> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final accent = _accentColor(scheme);
+    final iconColor = _iconColor(scheme);
     final icon = _stateIcon();
 
     return AnimatedBuilder(
@@ -112,7 +114,7 @@ class _AgentOrbState extends State<AgentOrb> with SingleTickerProviderStateMixin
                       ),
                     ],
                   ),
-                  child: Icon(icon, size: 34, color: scheme.onPrimary),
+                  child: Icon(icon, size: 34, color: iconColor),
                 ),
               ),
             ],
@@ -124,12 +126,23 @@ class _AgentOrbState extends State<AgentOrb> with SingleTickerProviderStateMixin
 
   Color _accentColor(ColorScheme scheme) {
     if (widget.phase == 'micro_drill') return scheme.tertiary;
-    if (widget.isStretched) return Colors.deepPurpleAccent;
+    if (widget.isStretched) return AppTheme.stretchAccent(scheme.brightness);
     return switch (widget.state) {
       SessionState.speaking => scheme.primary,
       SessionState.thinking => scheme.secondary,
-      SessionState.listening => Colors.tealAccent.shade400,
+      SessionState.listening => AppTheme.listeningAccent(scheme.brightness),
       _ => scheme.outline,
+    };
+  }
+
+  Color _iconColor(ColorScheme scheme) {
+    if (widget.phase == 'micro_drill') return scheme.onTertiary;
+    if (widget.isStretched) return AppTheme.onStretchAccent(scheme.brightness);
+    return switch (widget.state) {
+      SessionState.speaking => scheme.onPrimary,
+      SessionState.thinking => scheme.onSecondary,
+      SessionState.listening => AppTheme.onListeningAccent(scheme.brightness),
+      _ => scheme.surface,
     };
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app_theme.dart';
 import '../models.dart';
 
 class RecapScreen extends StatelessWidget {
@@ -43,9 +44,16 @@ class RecapScreen extends StatelessWidget {
                 ),
                 if (recap.reachedStretch)
                   Chip(
-                    avatar: const Icon(Icons.bolt_rounded, size: 18, color: Colors.white),
-                    label: const Text('B1 Stretch Reached', style: TextStyle(color: Colors.white)),
-                    backgroundColor: Colors.deepPurpleAccent,
+                    avatar: Icon(
+                      Icons.bolt_rounded,
+                      size: 18,
+                      color: AppTheme.onStretchContainer(scheme.brightness),
+                    ),
+                    label: Text(
+                      'B1 Stretch Reached',
+                      style: TextStyle(color: AppTheme.onStretchContainer(scheme.brightness)),
+                    ),
+                    backgroundColor: AppTheme.stretchContainer(scheme.brightness),
                     side: BorderSide.none,
                   ),
               ],

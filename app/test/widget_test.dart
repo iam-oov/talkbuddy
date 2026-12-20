@@ -242,13 +242,57 @@ void main() {
     expect(find.text('Active focus'), findsOneWidget);
   });
 
-  test('AppTheme uses the Antigravity-inspired blue palette in light and dark', () {
-    final light = AppTheme.light().colorScheme;
-    final dark = AppTheme.dark().colorScheme;
+  test('AppTheme uses the pastel palette in light and dark', () {
+    final lightTheme = AppTheme.light();
+    final darkTheme = AppTheme.dark();
+    final light = lightTheme.colorScheme;
+    final dark = darkTheme.colorScheme;
+
     expect(light.brightness, Brightness.light);
     expect(dark.brightness, Brightness.dark);
-    expect(light.primary, const Color(0xFF1A62E8));
-    expect(dark.primary, const Color(0xFF8AB4F8));
-    expect(dark.surface, const Color(0xFF0E0F13));
+
+    expect(light.primary, const Color(0xFF7B61C4));
+    expect(light.primaryContainer, const Color(0xFFE3D7FF));
+    expect(light.secondaryContainer, const Color(0xFFCDEEE2));
+    expect(light.tertiaryContainer, const Color(0xFFFFDDD5));
+    expect(light.surface, const Color(0xFFFAF6FD));
+    expect(lightTheme.scaffoldBackgroundColor, light.surface);
+
+    expect(dark.primary, const Color(0xFFCCB8FF));
+    expect(dark.secondary, const Color(0xFFA8E6CF));
+    expect(dark.tertiary, const Color(0xFFFFC4B8));
+    expect(dark.surface, const Color(0xFF181520));
+    expect(darkTheme.scaffoldBackgroundColor, dark.surface);
+
+    expect(AppTheme.stretchContainer(Brightness.light), const Color(0xFFF3D5F7));
+    expect(AppTheme.stretchContainer(Brightness.dark), const Color(0xFF4D2B57));
+    expect(AppTheme.listeningAccent(Brightness.light), const Color(0xFF55A8A2));
+    expect(AppTheme.listeningAccent(Brightness.dark), const Color(0xFFA0E4DE));
+  });
+
+  testWidgets('RecapScreen styles the B1 Stretch chip with the pastel stretch container', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: RecapScreen(
+        recap: const SessionRecap(
+          sessionId: 's1',
+          unitId: 'u1',
+          unitTitle: 'Right Now vs. Routines',
+          summary: 'Great job.',
+          wins: [],
+          focusNext: [],
+          unitStatus: 'in_progress',
+          drillsCompleted: 3,
+          turnsCount: 4,
+          naturalTurns: 3,
+          reachedStretch: true,
+        ),
+        onDone: () {},
+      ),
+    ));
+
+    final chips = tester.widgetList<Chip>(find.byType(Chip)).toList();
+    final stretchChip = chips.singleWhere((chip) => (chip.label as Text).data == 'B1 Stretch Reached');
+    expect(stretchChip.backgroundColor, AppTheme.stretchContainer(Brightness.light));
   });
 }

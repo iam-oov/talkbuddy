@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app_theme.dart';
 import '../models.dart';
 import '../session/session_controller.dart';
 import 'agent_orb.dart';
@@ -137,17 +138,20 @@ class _CallTopBar extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                   decoration: BoxDecoration(
-                    color: Colors.deepPurpleAccent,
+                    color: AppTheme.stretchContainer(scheme.brightness),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.bolt_rounded, size: 13, color: Colors.white),
+                      Icon(Icons.bolt_rounded, size: 13, color: AppTheme.onStretchContainer(scheme.brightness)),
                       const SizedBox(width: 3),
                       Text(
                         'B1 Stretch',
-                        style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: AppTheme.onStretchContainer(scheme.brightness),
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ],
                   ),
@@ -567,25 +571,29 @@ class _StretchBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final brightness = theme.colorScheme.brightness;
+    final accent = AppTheme.stretchAccent(brightness);
+    final container = AppTheme.stretchContainer(brightness);
+    final onContainer = AppTheme.onStretchContainer(brightness);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: Colors.deepPurpleAccent.withValues(alpha: 0.14),
+        color: container.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.deepPurpleAccent.withValues(alpha: 0.35)),
+        border: Border.all(color: accent.withValues(alpha: 0.4)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.bolt_rounded, size: 15, color: Colors.deepPurpleAccent),
+              Icon(Icons.bolt_rounded, size: 15, color: accent),
               const SizedBox(width: 4),
               Text(
                 'B1 Stretch active',
                 style: theme.textTheme.labelMedium?.copyWith(
-                  color: Colors.deepPurpleAccent,
+                  color: accent,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -605,10 +613,16 @@ class _StretchBanner extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: Colors.deepPurpleAccent.withValues(alpha: 0.18),
+                      color: container,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Text(word, style: theme.textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600)),
+                    child: Text(
+                      word,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: onContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
               ],
             ),
